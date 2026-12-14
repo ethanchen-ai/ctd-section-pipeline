@@ -54,7 +54,7 @@ python scripts/run_pipeline.py --config ./job_config.json --step plot
 docker compose up --build
 ```
 
-The Docker container runs Linux and cannot invoke Word COM. When using Docker with a Word CR Table, generate `cr_metadata.csv` on Windows first (`python scripts/parse_cr_table.py --input <cr_doc> --output <work_dir>/cr_metadata.csv`) and set `cr_table_csv` in `./job_config.json`.
+The Docker container runs Linux and cannot invoke Word COM or the Windows Sea-Bird `DatCnvW.exe` converter. When using Docker, generate `cr_metadata.csv` on Windows first (`python scripts/parse_cr_table.py --input <cr_doc> --output <work_dir>/cr_metadata.csv`), set `cr_table_csv` in `./job_config.json`, and provide pre-converted `.cnv` files instead of raw `.hex` files.
 
 ## Privacy & Data Safety
 

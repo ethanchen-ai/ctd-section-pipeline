@@ -110,7 +110,7 @@ python scripts/run_pipeline.py --config ./job_config.json --step plot
 ```
 
 #### Docker 容器化執行 (免裝 R/Julia/GDAL)
-如果不想在主機安裝 R、Julia 與 GDAL 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。注意 Word CR 表（`.doc`/`.docx`）解析依賴 Windows、桌面版 Microsoft Word 與 `pywin32`；在 Linux 容器內執行時，請先於 Windows 產出 `cr_metadata.csv` 並在 `job_config.json` 指定 `cr_table_csv`：
+如果不想在主機安裝 R、Julia 與 GDAL 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。注意 Linux 容器無法執行 Windows 版 Word COM 與 Sea-Bird `DatCnvW.exe` 轉檔工具；使用 Docker 時，請先於 Windows 產出 `cr_metadata.csv`（於 `job_config.json` 指定 `cr_table_csv`）並提供已轉檔的 `.cnv` 檔：
 ```bash
 docker compose up --build
 ```

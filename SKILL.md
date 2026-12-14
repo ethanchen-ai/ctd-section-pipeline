@@ -81,7 +81,7 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json"
 ## Troubleshooting
 
 - **Word CR Table parsing fails (`No module named 'win32com'` or non-Windows host):** `parse_cr_table.py` uses Windows Word COM (`pywin32` + desktop Microsoft Word). On macOS, Linux, or Docker, export `cr_metadata.csv` on Windows first and set `cr_table_csv` in `job_config.json`.
-- **Missing Sea-Bird CLI (`DatCnvW.exe`):** Run `python "SKILL_DIR/scripts/ensure_seabird_cli.py"` or set `SEABIRD_DIR` in `.env` (see [`.env.example`](./.env.example)).
+- **Missing Sea-Bird CLI (`DatCnvW.exe`):** Run `python "SKILL_DIR/scripts/ensure_seabird_cli.py"` or set `sbe_cli_dir` in `job_config.json` to the directory containing `DatCnvW.exe` (Windows only; on Linux/Docker, supply pre-converted `.cnv` files).
 - **Missing R or Julia packages:** Run inside Docker via [`compose.yml`](./compose.yml) (`docker compose up --build`), or set `RSCRIPT_BIN` and `JULIA_BIN` in `.env`.
 - **Bathymetry download fails offline:** Place a local GEBCO GeoTIFF in `BATHYMETRY_CACHE_DIR` or set `gebco_tif` in `job_config.json`.
 
