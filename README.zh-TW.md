@@ -1,5 +1,7 @@
 # CTD Section Pipeline (CTD 垂直斷面圖自動化繪製系統)
 
+[English](./README.md) | **繁體中文**
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![R: >= 4.2.0](https://img.shields.io/badge/R-%3E%3D%204.2.0-blue.svg)](https://www.r-project.org/)
 [![Julia: >= 1.9](https://img.shields.io/badge/Julia-%3E%3D%201.9-purple.svg)](https://julialang.org/)

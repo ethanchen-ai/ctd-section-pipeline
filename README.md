@@ -1,23 +1,63 @@
 # ctd-section-pipeline
 
-End-to-end oceanographic CTD data conversion, 1 m depth binning, Julia `DIVAnd` 2D variational interpolation, and ODV-style vertical section plotting.
+**English** | [繁體中文](./README.zh-TW.md)
 
-## Repository layout
+An agent skill and multi-runtime CLI pipeline to convert raw Sea-Bird CTD casts (`.hex`/`.XMLCON` or `.cnv`) with technician CR Table Word metadata (`.doc`/`.docx`) into 1 m depth-binned profiles, run Julia `DIVAnd` 2D variational interpolation, and plot publication-quality ODV-style ocean section maps.
 
-- [`.agents/skills/ctd-section-pipeline/SKILL.md`](.agents/skills/ctd-section-pipeline/SKILL.md): Agent skill entry point and workflow guardrails.
-- [`.agents/skills/ctd-section-pipeline/README.md`](.agents/skills/ctd-section-pipeline/README.md): Detailed setup, single-folder quick start, and Docker usage.
-- [`.agents/skills/ctd-section-pipeline/scripts/run_pipeline.py`](.agents/skills/ctd-section-pipeline/scripts/run_pipeline.py): Master CLI orchestrating bathymetry, CTD conversion, `DIVAnd`, and plotting.
-- [`.agents/skills/ctd-section-pipeline/templates/job_config_template.json`](.agents/skills/ctd-section-pipeline/templates/job_config_template.json): Job configuration template.
-- [`.agents/skills/ctd-section-pipeline/LICENSE`](.agents/skills/ctd-section-pipeline/LICENSE): MIT License.
+## Installation
 
-## Quick start
+Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml).
 
-1. Copy [`.env.example`](.agents/skills/ctd-section-pipeline/.env.example) to `.env` if `Rscript`, `julia`, or Sea-Bird SBE Data Processing are outside `PATH`.
-2. Create a `job_config.json` from [`job_config_template.json`](.agents/skills/ctd-section-pipeline/templates/job_config_template.json).
-3. Run the pipeline:
+### As an Agent Skill
 
 ```bash
-python .agents/skills/ctd-section-pipeline/scripts/run_pipeline.py --config ./job_config.json
+git clone https://github.com/ethanchen-ai/ctd-section-pipeline.git ~/.gemini/config/skills/ctd-section-pipeline
 ```
 
-To run inside Docker without installing R, Julia, or GDAL on the host, see [`compose.yml`](.agents/skills/ctd-section-pipeline/compose.yml).
+Copy [`.env.example`](./.env.example) to `.env` if `Rscript`, `julia`, or Sea-Bird SBE Data Processing are not on `PATH`.
+
+## Quick Usage
+
+### 1. Put cruise files in one folder
+
+Create a folder (for example `./cruise_data`) containing:
+- Technician CR Table (`.doc` or `.docx`)
+- Raw CTD files (`.hex`/`.XMLCON` or `.cnv`)
+- Optional local GEBCO bathymetry GeoTIFF or NetCDF (otherwise downloaded automatically)
+
+### 2. Create `job_config.json`
+
+```json
+{
+  "data_dir": "./cruise_data",
+  "selected_casts": ["6-2", "7-2", "8-2", "9-3", "10-2"]
+}
+```
+
+### 3. Run the pipeline
+
+```bash
+python scripts/run_pipeline.py --config ./job_config.json
+```
+
+Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, and per-parameter `section_<param>.png`).
+
+To re-render plots without re-running CTD conversion or `DIVAnd`:
+
+```bash
+python scripts/run_pipeline.py --config ./job_config.json --step plot
+```
+
+### Docker (No local R, Julia, or GDAL setup)
+
+```bash
+docker compose up --build
+```
+
+## Privacy & Data Safety
+
+All CTD data parsing, interpolation, and plotting execute locally or inside your local Docker container. Raw oceanographic observations are never uploaded to external services.
+
+## License
+
+MIT License. See [LICENSE](./LICENSE).
