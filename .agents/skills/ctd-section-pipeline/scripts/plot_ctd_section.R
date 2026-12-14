@@ -1,0 +1,334 @@
+# plot_ctd_section.R
+# 全海域通用 CTD 標準斷面圖繪製腳本
+# 支援：
+# - 空間變化斷面 (橫軸：經度 Longitude °E、緯度 Latitude °N、或沿航線累積距離 Distance km)
+# - 時間變化剖面 (橫軸：施放時間 Time / Cast)
+# - 預設讀取 Julia DIVAnd 變分內插與 CPME 誤差遮罩矩陣 (若未預計算則自動呼叫 ensure_julia_divand.R 與 run_divand_section.jl)
+# - 動態適應任意海域之色階範圍與等值線間距 (亦支援使用者於 job_config.json 自訂覆寫)
+# - 自動結合 GEBCO 地形檔 (.tif) 或 CR Table 實測水深繪製海床遮罩
+
+suppressPackageStartupMessages({
+  library(tidyverse)
+  library(terra)
+  library(metR)
+  library(ggrepel)
+  library(patchwork)
+  library(scales)
+  library(jsonlite)
+})
+
+ODV_colours <- c("#feb483", "#d31f2a", "#ffc000", "#27ab19", "#0db5e6", "#7139fe", "#d16cfa")
+
+# 常見水文參數之預設顯示標題與單位 (#9 優化：標題統一使用 expression(bold(...)) 確保粗體一致)
+default_labels <- list(
+  temperature = list(
+    title = expression(bold("Temperature (°C)")),
+    legend = expression(atop(bold("Temperature"), "( °C )")),
+    clamp_zero = FALSE
+  ),
+  salinity = list(
+    title = expression(bold("Salinity (psu)")),
+    legend = expression(atop(bold("Salinity"), "( psu )")),
+    clamp_zero = FALSE
+  ),
+  fluorescence = list(
+    title = expression(bold("Fluorescence (mg/m"^3*")")),
+    legend = expression(atop(bold("Fluorescence"), "( mg/m"^3*" )")),
+    clamp_zero = TRUE
+  ),
+  oxygen = list(
+    title = expression(bold("Dissolved oxygen (mg/L)")),
+    legend = expression(atop(bold("Dissolved oxygen"), "( mg/L )")),
+    clamp_zero = TRUE
+  ),
+  par = list(
+    title = expression(bold("PAR ("*mu*"E/m"^2*"/s)")),
+    legend = expression(atop(bold("PAR"), "("*mu*"E/m"^2*"/s)")),
+    clamp_zero = TRUE
+  ),
+  beamTransmission = list(
+    title = expression(bold("Beam Transmission (%)")),
+    legend = expression(atop(bold("Beam Transmission"), "( % )")),
+    clamp_zero = TRUE
+  ),
+  sigmaTheta = list(
+    title = expression(bold(sigma[theta]*" (kg/m"^3*")")),
+    legend = expression(atop(bold(sigma[theta]), "( kg/m"^3*" )")),
+    clamp_zero = FALSE
+  )
+)
+
+build_bottom_polygon <- function(station_meta, x_axis_type, section_mode, max_plot_depth, bathy_tif = NULL, spar = 0.5) {
+  # 若為空間斷面且有提供涵蓋該海域的 GEBCO 地形檔，沿航線取樣 500 點提取真實海床地形
+  if (section_mode == "spatial" && !is.null(bathy_tif) && file.exists(bathy_tif) && nrow(station_meta) >= 2) {
+    tryCatch({
+      bathy <- terra::rast(bathy_tif)
+      coords_mat <- as.matrix(station_meta[, c("Longitude", "Latitude")])
+      route_line <- terra::vect(coords_mat, type = "lines", crs = "EPSG:4326")
+      route_pts <- terra::spatSample(route_line, size = 500, method = "regular")
+      z <- terra::extract(bathy, route_pts)
+      pts_xy <- terra::crds(route_pts)
+      depth_vec <- abs(as.numeric(z[, 2]))
+
+      if (all(!is.na(depth_vec))) {
+        if (x_axis_type == "lat") {
+          x_vec <- pts_xy[, 2]
+        } else if (x_axis_type == "dist") {
+          x_vec <- seq(min(station_meta$X_Coord), max(station_meta$X_Coord), length.out = length(depth_vec))
+        } else {
+          x_vec <- pts_xy[, 1]
+        }
+        ord <- order(x_vec)
+        x_vec <- x_vec[ord]
+        depth_vec <- depth_vec[ord]
+
+        # 基礎 GEBCO 地形平滑 Spline
+        smooth_fit <- smooth.spline(x_vec, depth_vec, spar = spar)
+        d_pred <- predict(smooth_fit, x_vec)$y
+
+        # #12 優化：以 CR Table 實測水深 (Ground Truth) 對 GEBCO 進行精準錨定校準
+        st_x <- station_meta$X_Coord
+        st_cr_depth <- station_meta$Bottom_Depth
+        st_gebco_pred <- predict(smooth_fit, st_x)$y
+        st_offset <- st_cr_depth - st_gebco_pred
+
+        if (length(st_x) >= 4) {
+          offset_fit <- smooth.spline(st_x, st_offset, spar = 0.4)
+          offset_vec <- predict(offset_fit, x_vec)$y
+        } else {
+          offset_fn <- approxfun(st_x, st_offset, rule = 2)
+          offset_vec <- offset_fn(x_vec)
+        }
+        d_calibrated <- pmax(d_pred + offset_vec, 0)
+
+        message("[Bathymetry] 使用 GEBCO 地形檔 (經 CR Table 實測水深校準): ", basename(bathy_tif))
+        return(data.frame(
+          X_Coord = x_vec,
+          depth_smooth = d_calibrated,
+          ymin = max_plot_depth
+        ))
+      }
+    }, error = function(e) {
+      message("[Bathymetry] GEBCO 地形檔讀取或範圍不符，改用 CR Table 測站實測水深連線。")
+    })
+  }
+
+  # 若無外部 GEBCO TIF 或為單站時間序列，使用 CR Table 的 Bottom_Depth 進行平滑內插
+  x_seq <- seq(min(station_meta$X_Coord), max(station_meta$X_Coord), length.out = 300)
+  if (nrow(station_meta) >= 4 && length(unique(station_meta$X_Coord)) >= 4) {
+    s_fit <- smooth.spline(station_meta$X_Coord, station_meta$Bottom_Depth, spar = 0.4)
+    d_smooth <- pmax(predict(s_fit, x_seq)$y, 0)
+  } else {
+    bot_fn <- approxfun(station_meta$X_Coord, station_meta$Bottom_Depth, rule = 2)
+    d_smooth <- bot_fn(x_seq)
+  }
+  data.frame(X_Coord = x_seq, depth_smooth = d_smooth, ymin = max_plot_depth)
+}
+
+run_plot_section <- function(config_path) {
+  cfg <- fromJSON(config_path, simplifyVector = TRUE)
+  out_dir <- cfg$output_dir
+  selected_params <- cfg$selected_params
+  section_mode <- ifelse(is.null(cfg$section_mode), "spatial", cfg$section_mode)
+  x_axis_type <- ifelse(is.null(cfg$x_axis_type), "lon", cfg$x_axis_type)
+  cpme_limit <- if (!is.null(cfg$cpme_limit)) as.numeric(cfg$cpme_limit) else if (!is.null(cfg$cpme_threshold)) as.numeric(cfg$cpme_threshold) else 0.35
+  # 地形檔：相容 bathy_tif（download_bathymetry.R 寫入）與舊版 gebco_tif 鍵名
+  bathy_tif <- if (!is.null(cfg$bathy_tif)) cfg$bathy_tif else cfg$gebco_tif
+  bathy_spar <- if (!is.null(cfg$bathy_spar)) as.numeric(cfg$bathy_spar) else 0.5
+  show_legend <- if (!is.null(cfg$show_legend)) isTRUE(cfg$show_legend) else TRUE
+
+  station_meta <- read.csv(file.path(out_dir, "station_summary.csv"), stringsAsFactors = FALSE)
+  param_ranges <- fromJSON(file.path(out_dir, "param_ranges.json"), simplifyVector = TRUE)
+
+  # 檢查 DIVAnd 內插矩陣是否已存在，若無則自動呼叫 Julia 執行
+  expected_diva <- file.path(out_dir, paste0("diva_int_", selected_params, ".csv"))
+  if (!all(file.exists(expected_diva))) {
+    script_dir <- dirname(sub("^--file=", "", commandArgs(trailingOnly = FALSE)[grep("^--file=", commandArgs(trailingOnly = FALSE))][1]))
+    if (is.na(script_dir) || !nzchar(script_dir)) {
+      script_dir <- "C:/Users/User/.gemini/config/skills/ctd-section-pipeline/scripts"
+    }
+    source(file.path(script_dir, "ensure_julia_divand.R"))
+    julia_bin <- ensure_julia_and_divand()
+    jl_script <- file.path(script_dir, "run_divand_section.jl")
+    cmd <- paste(shQuote(julia_bin), shQuote(jl_script), shQuote(normalizePath(out_dir, winslash = "/")))
+    system(cmd)
+  }
+
+  xgrid <- as.numeric(read.csv(file.path(out_dir, "diva_xgrid.csv"), header = FALSE)$V1)
+  ygrid <- as.numeric(read.csv(file.path(out_dir, "diva_ygrid.csv"), header = FALSE)$V1)
+  nx <- length(xgrid)
+  ny <- length(ygrid)
+  max_plot_depth <- max(ygrid, na.rm = TRUE)
+
+  bottom_path <- build_bottom_polygon(station_meta, x_axis_type, section_mode, max_plot_depth, bathy_tif, bathy_spar)
+  get_bottom_topo <- approxfun(bottom_path$X_Coord, bottom_path$depth_smooth, rule = 2)
+
+  # 確保海床多邊形完整覆蓋整個繪圖 X 軸範圍 (含 xgrid 邊緣)
+  bottom_plot_df <- data.frame(
+    X_Coord = xgrid,
+    depth_smooth = get_bottom_topo(xgrid),
+    ymin = max_plot_depth
+  )
+
+  # 設定 X 軸標籤
+  x_label <- switch(
+    x_axis_type,
+    "lon" = "Longitude (°E)",
+    "lat" = "Latitude (°N)",
+    "dist" = "Distance along transect (km)",
+    "time" = "Elapsed Time (hours)",
+    "Longitude (°E)"
+  )
+
+  # 若有提供採樣瓶位點 (如營養鹽或生物採樣水層)
+  bottle_pts <- NULL
+  if (!is.null(cfg$bottle_points_csv) && file.exists(cfg$bottle_points_csv)) {
+    bottle_pts <- read.csv(cfg$bottle_points_csv, stringsAsFactors = FALSE)
+  }
+
+  all_plots <- list()
+  top_margin_y <- -0.13 * max_plot_depth
+
+  for (p_name in selected_params) {
+    int_path <- file.path(out_dir, paste0("diva_int_", p_name, ".csv"))
+    err_path <- file.path(out_dir, paste0("diva_err_", p_name, ".csv"))
+    if (!file.exists(int_path)) next
+
+    int_mat <- as.matrix(read.csv(int_path, header = FALSE))
+    err_mat <- as.matrix(read.csv(err_path, header = FALSE))
+
+    lbl_cfg <- if (p_name %in% names(default_labels)) {
+      default_labels[[p_name]]
+    } else {
+      list(title = p_name, legend = p_name, clamp_zero = FALSE)
+    }
+
+    if (isTRUE(lbl_cfg$clamp_zero)) {
+      int_mat[int_mat < 0] <- 0
+    }
+
+    # CPME 預報誤差遮罩
+    int_mat[err_mat > cpme_limit] <- NA
+
+    # 取得參數 bm = c(max, min, major_bin, minor_bin) (優先使用使用者自訂，否則使用實測動態計算值)
+    bm_val <- if (!is.null(cfg$custom_bm) && !is.null(cfg$custom_bm[[p_name]])) {
+      as.numeric(cfg$custom_bm[[p_name]])
+    } else {
+      as.numeric(param_ranges[[p_name]]$recommended_bm)
+    }
+
+    # #5 物理邊界保護
+    if (grepl("transmission|cstar", tolower(p_name))) {
+      bm_val[1] <- min(bm_val[1], 100.0)
+    }
+    if (isTRUE(lbl_cfg$clamp_zero) || grepl("par|fluo|oxy", tolower(p_name))) {
+      bm_val[2] <- max(bm_val[2], 0.0)
+    }
+
+    grid_df <- expand.grid(x_idx = seq_len(nx), y_idx = seq_len(ny))
+    grid_df$X_Coord <- xgrid[grid_df$x_idx]
+    grid_df$depth <- ygrid[grid_df$y_idx]
+    grid_df$value <- as.vector(int_mat)
+
+    # 海床地形遮罩 (僅遮蔽真實海床岩石以下區域；海床上方未觀測水層保持自然圓形擴散，由 CPME 誤差控制)
+    grid_df$value[grid_df$depth > get_bottom_topo(grid_df$X_Coord)] <- NA
+
+    # 限制極端值於色階範圍內
+    grid_df$value <- pmin(pmax(grid_df$value, bm_val[2]), bm_val[1])
+
+    p <- ggplot(grid_df, aes(x = X_Coord, y = depth)) +
+      geom_raster(aes(fill = value), interpolate = TRUE) +
+      scale_fill_gradientn(
+        colours = rev(ODV_colours),
+        na.value = "transparent",
+        limits = c(bm_val[2], bm_val[1]),
+        name = lbl_cfg$legend
+      ) +
+      geom_contour(aes(z = value), binwidth = bm_val[4], colour = "grey20", alpha = 0.3, linewidth = 0.2) +
+      geom_contour(aes(z = value), binwidth = bm_val[3], colour = "black", alpha = 0.4, linewidth = 0.5) +
+      metR::geom_text_contour(
+        data = grid_df %>% filter(depth >= 5),
+        aes(z = value),
+        binwidth = bm_val[3], size = 5.2, colour = "black",
+        stroke = 0.1, check_overlap = TRUE, min.size = 5
+      ) +
+      # 海床真實地形填色 (維持經典純灰色，無黑框)
+      geom_ribbon(
+        data = bottom_plot_df,
+        aes(x = X_Coord, ymin = max_plot_depth, ymax = pmin(depth_smooth, max_plot_depth)),
+        fill = "grey50", inherit.aes = FALSE
+      ) +
+      # 測站實際下放觀測軌跡線 (#2 優化：ODV 經典風格，自海表直達各站 Max_Cast_Depth 之細虛線與底端標記)
+      geom_segment(
+        data = station_meta,
+        aes(x = X_Coord, xend = X_Coord, y = 0, yend = pmin(Max_Cast_Depth, max_plot_depth)),
+        colour = "grey25", linetype = "dotted", linewidth = 0.5, inherit.aes = FALSE
+      ) +
+      geom_point(
+        data = station_meta,
+        aes(x = X_Coord, y = pmin(Max_Cast_Depth, max_plot_depth)),
+        shape = 25, fill = "black", colour = "black", size = 1.8, inherit.aes = FALSE
+      ) +
+      # 頂部測站或時間 Cast 標籤 (#1 優化：整齊排列於海面上方白色邊界，並以引線對齊各站水面)
+      geom_segment(
+        data = station_meta,
+        aes(x = X_Coord, xend = X_Coord, y = 0, yend = top_margin_y * 0.35),
+        colour = "grey35", linewidth = 0.4, inherit.aes = FALSE
+      ) +
+      geom_label(
+        data = station_meta,
+        aes(x = X_Coord, y = top_margin_y * 0.65, label = Label),
+        size = 5.0, fill = "white", colour = "black", alpha = 0.95,
+        label.padding = unit(0.2, "lines"), inherit.aes = FALSE
+      ) +
+      labs(y = "Depth (m)", x = x_label, fill = lbl_cfg$legend, title = lbl_cfg$title) +
+      scale_x_continuous(limits = range(xgrid), expand = expansion(mult = c(0, 0))) +
+      scale_y_reverse(limits = c(max_plot_depth, top_margin_y), expand = expansion(mult = c(0, 0))) +
+      theme_classic() +
+      theme(
+        plot.title = element_text(hjust = 0.5, size = 20, face = "bold"),
+        text = element_text(family = "sans"),
+        axis.text = element_text(size = 15, color = "black"),
+        axis.title = element_text(size = 18, face = "bold"),
+        legend.text = element_text(size = 13),
+        legend.title = element_text(size = 14, hjust = 0.5),
+        legend.key.height = unit(1.0, "cm")
+      )
+
+    if (!is.null(bottle_pts) && all(c("X_Coord", "Depth") %in% names(bottle_pts))) {
+      p <- p + geom_point(
+        data = bottle_pts %>% filter(Depth <= max_plot_depth),
+        aes(x = X_Coord, y = Depth),
+        fill = "white", color = "black", shape = 23, size = 5, inherit.aes = FALSE
+      )
+    }
+
+    single_file <- file.path(out_dir, paste0("section_", p_name, ".png"))
+    ggsave(filename = single_file, plot = p, width = 14, height = 7, dpi = 300)
+    message("[Plot] 已輸出單張斷面圖: ", single_file)
+    all_plots[[p_name]] <- p
+  }
+
+  if (length(all_plots) > 1) {
+    ncol_grid <- min(3, length(all_plots))
+    nrow_grid <- ceiling(length(all_plots) / ncol_grid)
+    combined_plot <- wrap_plots(all_plots, ncol = ncol_grid)
+    combined_file <- file.path(out_dir, "section_ALL_combined.png")
+    ggsave(
+      filename = combined_file,
+      plot = combined_plot,
+      width = 10 * ncol_grid,
+      height = 6.5 * nrow_grid,
+      dpi = 300
+    )
+    message("[Plot] 已輸出合併斷面大圖: ", combined_file)
+  }
+}
+
+args <- commandArgs(trailingOnly = TRUE)
+if ("--config" %in% args) {
+  idx <- which(args == "--config")
+  run_plot_section(args[idx + 1])
+} else {
+  cat("Usage:\n  Rscript plot_ctd_section.R --config <job_config.json>\n")
+}
