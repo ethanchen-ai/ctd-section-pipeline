@@ -1,0 +1,41 @@
+{
+  "data_dir": "<極簡模式: 填寫此項資料夾路徑，系統將自動偵測內部之 Word 表、CTD 檔與海床檔，並自動輸出至 output/；其餘各欄位皆可省略>",
+  "ctd_dir": "<傳統模式選填: CTD 原始檔案資料夾路徑，包含 .hex/.xmlcon 或 .cnv>",
+  "cr_table_csv": "<傳統模式選填: 解析自 Word 檔之 CR Table 結構化 CSV 或 docx 路徑>",
+  "output_dir": "<傳統模式選填: 工作輸出與圖表儲存目錄>",
+  "selected_casts": [
+    "<例如: 6-2>",
+    "<例如: 7-2>",
+    "<例如: 8-2>"
+  ],
+  "selected_params": [
+    "temperature",
+    "salinity",
+    "fluorescence",
+    "oxygen",
+    "par",
+    "beamTransmission",
+    "sigmaTheta"
+  ],
+  "section_mode": "spatial",
+  "x_axis_type": "lon",
+  "max_depth": 150,
+  "force_hex": false,
+  "grid_nx": 300,
+  "grid_ny": 300,
+  "cpme_limit": 0.35,
+  "gebco_tif": "<選填: 本地 GEBCO_2026 地形 GeoTIFF/NetCDF 路徑，未填則自動下載>",
+  "bottle_points_csv": "<選填: 採樣瓶/水層點位 CSV，需包含 X_Coord 與 Depth 欄位>",
+  "custom_bm": {
+    "temperature": [28.0, 14.0, 1.0, 0.25],
+    "salinity": [35.0, 33.5, 0.2, 0.05],
+    "beamTransmission": [100.0, 65.0, 5.0, 1.0]
+  },
+  "diva_settings": {
+    "default": { "len_x_ratio": 0.15, "len_y_m": 20.0, "epsilon2": 0.05 },
+    "fluorescence": { "len_x_ratio": 0.15, "len_y_m": 18.0, "epsilon2": 0.05 },
+    "par": { "len_x_ratio": 0.15, "len_y_m": 18.0, "epsilon2": 0.05 },
+    "temperature": { "len_x_ratio": 0.15, "len_y_m": 15.0, "epsilon2": 0.03 }
+  }
+}
+

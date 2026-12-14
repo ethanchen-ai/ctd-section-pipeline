@@ -1,0 +1,16 @@
+services:
+  ctd-plotter:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ctd-section-pipeline:latest
+    container_name: ctd_section_plotter
+    volumes:
+      # 掛載主機當前專案目錄至容器 /workspace
+      - ./:/workspace
+    working_dir: /workspace
+    environment:
+      - RSCRIPT_BIN=Rscript
+      - JULIA_BIN=julia
+    command: ["--config", "./output/job_config.json", "--step", "all"]
+

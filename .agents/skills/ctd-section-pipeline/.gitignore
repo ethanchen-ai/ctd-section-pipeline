@@ -1,0 +1,33 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# R / Julia artifacts
+.Rhistory
+.RData
+.Ruserdata
+*.jl.cov
+
+# Data files (Exclude large binary / raw oceanographic datasets)
+*.hex
+*.cnv
+*.xmlcon
+*.XMLCON
+*.tif
+*.tiff
+*.nc
+*.nc4
+
+# Runtime output directories
+output/
+workspace/
+skill_test/
+*.png
+*.pdf
+
+# Environment & credentials
+.env
+.DS_Store
+Thumbs.db
+
