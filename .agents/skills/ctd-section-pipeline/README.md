@@ -1,8 +1,6 @@
-# CTD Section Plotter (CTD 垂直斷面圖自動化繪製系統)
+# CTD Section Pipeline (CTD 垂直斷面圖自動化繪製系統)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Docker](https://img.shields.io/badge/Docker-Supported-2496ED.svg?logo=docker)]()
-[![Domain: Oceanography](https://img.shields.io/badge/Domain-Oceanography-0077b5.svg)]()
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![R: >= 4.2.0](https://img.shields.io/badge/R-%3E%3D%204.2.0-blue.svg)](https://www.r-project.org/)
 [![Julia: >= 1.9](https://img.shields.io/badge/Julia-%3E%3D%201.9-purple.svg)](https://julialang.org/)
 [![Python: >= 3.8](https://img.shields.io/badge/Python-%3E%3D%203.8-brightgreen.svg)](https://www.python.org/)
@@ -11,7 +9,7 @@
 
 ---
 
-## 🌟 核心特色
+## 核心特色
 
 1. **結合 CR Table**：自動解析技術員手抄表（`.doc` / `.docx`），精準校正測站經緯度、施放時間，並以船載測深實測值動態錨定海床。
 2. **載入公開海床地形**：支援載入最新 [GEBCO 2026](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球 15 角秒高解析度海床網格（GeoTIFF / NetCDF），亦可經網路動態下載覆蓋海域。
@@ -21,7 +19,7 @@
 
 ---
 
-## 📁 目錄結構說明
+## 目錄結構說明
 
 ```
 ctd-section-pipeline/
@@ -50,27 +48,27 @@ ctd-section-pipeline/
 
 ---
 
-## 🤖 如何讓 AI 代理 (Agent) 協助你？
+## 如何讓 AI 代理 (Agent) 協助你？
 
 本專案支援無縫導入 ChatGPT、Claude 或支援客製化 Skill 的 AI 程式碼助理（如 Antigravity / Cursor）。你可以透過以下步驟讓 AI 代理協助你規劃任務：
 
 1. **上傳能力定義**：將本專案的 `SKILL.md` 與 `templates/preflight_questions_template.md` 提供給 AI Agent。
 2. **啟動互動指引**：對 AI 輸入指令：
-   > 「請載入 CTD Section Plotter 技能，並引導我設定本次水文斷面圖任務。」
+   > 「請載入 `ctd-section-pipeline` 技能，並引導我設定本次水文斷面圖任務。」
 3. **對話式參數確認**：AI 會根據範本主動向你確認關鍵條件（例如：航次名稱、欲繪製之測站 Cast 範圍、感測器參數清單、X 軸投影基準與水深上限等），並為你自動生成結構完整的 `job_config.json`。
 4. **本機一鍵執行**：將 AI 產生的 `job_config.json` 儲存於本機工作目錄，透過本機 CLI 或 Docker 一鍵啟動管線產出出版級圖表，享受 AI 輔助規劃與本地隱私運算的雙重優勢。
 
 ---
 
-## 🚀 只要三步：極簡上手指南
+## 三步快速上手指南
 
 本專案採用**「單一資料夾集中管理」**原則，不需要手動設定繁雜的路徑：
 
-### 步驟 1：把本次航次需要的檔案丟進同一個資料夾
-在電腦上隨意建立一個資料夾（例如 `C:/Cruise_Data`），把需要處理的檔案全部放進去：
-- 📄 **手抄 CR 表**（`.doc` 或 `.docx`）
-- 📁 **CTD 原始檔**（`.hex` / `.XMLCON` 或已轉好的 `.cnv`）
-- 🗺️ *(選填)* **海床地形檔**（若有自備 `GEBCO_2026.tif` 或 `.nc` 也直接放這，沒放會自動聯網下載）
+### 步驟 1：把本次航次需要的檔案放進同一個資料夾
+建立一個資料夾（例如 `./cruise_data`），把需要處理的檔案全部放進去：
+- **手抄 CR 表**（`.doc` 或 `.docx`）
+- **CTD 原始檔**（`.hex` / `.XMLCON` 或已轉好的 `.cnv`）
+- *(選填)* **海床地形檔**（若有自備 `GEBCO_2026.tif` 或 `.nc` 也直接放這，沒放會自動聯網下載）
 
 ---
 
@@ -79,11 +77,11 @@ ctd-section-pipeline/
 
 ```json
 {
-  "data_dir": "C:/Cruise_Data",
+  "data_dir": "./cruise_data",
   "selected_casts": ["6-2", "7-2", "8-2", "9-3", "10-2"]
 }
 ```
-> 💡 **全自動偵測**：程式會自動在 `data_dir` 裡辨識 Word 手抄表與 CTD 檔；產出的圖片也會自動存進 `C:/Cruise_Data/output/`。
+> **全自動偵測**：程式會自動在 `data_dir` 裡辨識 Word 手抄表與 CTD 檔；產出的圖片也會自動存進 `./cruise_data/output/`。
 
 ---
 
@@ -94,14 +92,14 @@ ctd-section-pipeline/
 python scripts/run_pipeline.py --config ./job_config.json
 ```
 
-執行完成後，直接打開 `C:/Cruise_Data/output/` 資料夾查看成果圖表：
-- 📊 **`section_ALL_combined.png`**：所有選定參數的出版級合併大圖（包含溫、鹽、螢光、溶氧等）。
-- 🖼️ **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
-- 🗺️ **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
+執行完成後，打開 `./cruise_data/output/` 資料夾查看成果圖表：
+- **`section_ALL_combined.png`**：所有選定參數的出版級合併大圖（包含溫、鹽、螢光、溶氧等）。
+- **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
+- **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
 
 ---
 
-### 💡 進階技巧
+### 進階技巧
 
 #### 僅微調繪圖（跳過轉檔與 DIVAnd 運算）
 若你只想微調繪圖設定或色階，不想重新轉檔與重新跑 DIVAnd 運算，加上 `--step plot` 即可在數秒內極速重新出圖：
@@ -122,5 +120,5 @@ docker run --rm -v $(pwd):/workspace ctd-section-pipeline --config ./job_config.
 
 ---
 
-## 📄 授權條款 (License)
+## 授權條款 (License)
 本專案依 [MIT License](LICENSE) 條款開源發布。

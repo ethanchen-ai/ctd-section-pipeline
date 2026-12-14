@@ -71,9 +71,9 @@ flowchart TD
 
 ---
 
-## 5. Julia `DIVAnd` 二維變分內插規範 (詳細請參閱 docs/divand_algorithm.html)
+## 5. Julia `DIVAnd` 二維變分內插規範 (詳細請參閱 docs/divand_algorithm.md)
 
-- **演算法核心與參數文件**：詳細數學目標函數、參數設定與海洋物理考量，請參閱 [Julia DIVAnd 演算法與參數解析文件](../docs/divand_algorithm.html)。
+- **演算法核心與參數文件**：詳細數學目標函數、參數設定與海洋物理考量，請參閱 [Julia DIVAnd 演算法與參數解析文件](../docs/divand_algorithm.md)。
 - **背景均值中心化 (Anomaly Inversion)**：
   - 在變分分析前先扣除該參數之觀測平均值 $v_{\text{anom}} = v_{\text{obs}} - \bar{v}$，完成內插後再補回 $\bar{v}$。這能確保如鹽度（約 34.5 psu）在觀測邊緣平滑收斂至環境均值，避免邊界震盪。
 - **相關長度 (Correlation Lengths)**：
