@@ -41,3 +41,11 @@
      - Beam Transmission: `[section_beamTransmission.png](file:///<output_dir>/section_beamTransmission.png)`
      - Density $\sigma_\theta$: `[section_sigmaTheta.png](file:///<output_dir>/section_sigmaTheta.png)`
 
+
+---
+
+### 三、交付前獨立驗收檢核（Evidence Checklist）
+
+- [ ] `<output_dir>/pipeline_state.json` 所有執行步驟狀態為 `ok` 且無 `verification_failed`
+- [ ] `station_summary.csv` 測站數與深度範圍符合使用者確認清單
+- [ ] `section_ALL_combined.png` 與各參數 `section_<param>.png` 檔案存在、非空且已檢視成像無誤

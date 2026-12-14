@@ -61,7 +61,7 @@ Rscript "SKILL_DIR/scripts/process_ctd_cnv.R" --config "<work_dir>/job_config.js
 ### 2. Julia `DIVAnd` 2D Variational Interpolation
 ```powershell
 Rscript "SKILL_DIR/scripts/ensure_julia_divand.R"
-julia "SKILL_DIR/scripts/run_divand_section.jl" "<work_dir>/job_config.json"
+julia "SKILL_DIR/scripts/run_divand_section.jl" "<output_dir>"
 ```
 - Outputs background-centered interpolated grids `diva_int_<param>.csv` and CPME error matrices `diva_err_<param>.csv`.
 
@@ -73,10 +73,13 @@ Rscript "SKILL_DIR/scripts/plot_ctd_section.R" --config "<work_dir>/job_config.j
 - Summarize outputs using [`templates/report_template.md`](./templates/report_template.md) and display the generated images.
 
 ### Master CLI (One-Command Runner)
-To run all steps or a single step (`all`, `bathy`, `cnv`, `divand`, `plot`):
+To run all steps, a single step (`all`, `bathy`, `cnv`, `divand`, `plot`), or resume from a failed step (`--from <step>`):
 ```powershell
-python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json" --step all
+python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json" --step all --json-summary
 ```
+- **Context-saving output:** Prefer `--json-summary` (or `--quiet`) so full R/Julia logs are written to `<output_dir>/logs/<step>.log` instead of flooding context.
+- **Checkpointing & resume:** `job_config.json` remains read-only; resolved paths are saved to `<output_dir>/resolved_config.json` and step checkpoints to `<output_dir>/pipeline_state.json`. When resuming across sessions, inspect `pipeline_state.json` and run with `--from <step>` or `--skip-completed`.
+- **Verification before delivery:** Never declare completion solely from exit code `0`. Verify `pipeline_state.json` `verified_outputs`, `station_summary.csv`, and `section_ALL_combined.png` using [`templates/report_template.md`](./templates/report_template.md).
 
 ## Troubleshooting
 
