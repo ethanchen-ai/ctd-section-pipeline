@@ -48,7 +48,7 @@ Ask the user to confirm casts, parameters, and X-axis projection using [`templat
 ```powershell
 Rscript "SKILL_DIR/scripts/download_bathymetry.R" --config "<work_dir>/job_config.json"
 ```
-- Searches `cfg$gebco_tif`, `cfg$bathy_tif`, and `BATHYMETRY_CACHE_DIR` before downloading GEBCO 2026 (falling back to NOAA ETOPO 2022).
+- Searches `cfg$gebco_tif`, `cfg$bathy_tif`, and `BATHYMETRY_CACHE_DIR` before downloading GEBCO 2023 (falling back to NOAA ETOPO 2022).
 - Inspect `station_map.png` and `station_check.csv` and confirm station locations and bottom depths with the user before proceeding.
 
 ### 1. CTD Conversion & 1 m Binning

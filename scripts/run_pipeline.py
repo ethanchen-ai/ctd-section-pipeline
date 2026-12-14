@@ -122,16 +122,26 @@ def _verify_json_non_empty(path: Path) -> dict:
     return data
 
 
-def _resolve_expected_params(output_dir: Path, selected_params: list[str] | None) -> list[str]:
+def _resolve_expected_params(
+    output_dir: Path,
+    selected_params: list[str] | None,
+    prefer_selected: bool = False,
+) -> list[str]:
     param_json = output_dir / "param_ranges.json"
+    available: list[str] = []
     if param_json.exists() and param_json.stat().st_size > 0:
         try:
             data = json.loads(param_json.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data:
-                return list(data.keys())
+                available = list(data.keys())
         except json.JSONDecodeError:
             pass
-    return list(selected_params or [])
+    if prefer_selected and selected_params:
+        if available:
+            subset = [p for p in selected_params if p in available]
+            return subset if subset else list(selected_params)
+        return list(selected_params)
+    return available if available else list(selected_params or [])
 
 
 def verify_step_outputs(
@@ -194,7 +204,7 @@ def verify_step_outputs(
             _verify_csv_lines(err_csv, min_lines=1)
             verified.extend([int_csv, err_csv])
     elif step_id == "plot":
-        params = _resolve_expected_params(output_dir, selected_params)
+        params = _resolve_expected_params(output_dir, selected_params, prefer_selected=True)
         if not params:
             raise OutputVerificationError("無法判定繪圖預期參數清單 (param_ranges.json 與 selected_params 皆為空)")
         for param in params:
@@ -341,21 +351,46 @@ def _atomic_write_json(path: Path, data: dict) -> None:
 
 
 def compute_config_hash(cfg: dict) -> str:
-    """計算影響管線輸出的完整設定與輸入檔指紋（含繪圖選項與巢狀 cast 檔），供檢查點失效判斷"""
-    # 排除由 download_bathymetry.R 派生寫入的動態欄位以外，其餘設定鍵全數納入雜湊
+    """計算影響管線輸出的完整設定與輸入檔指紋（含繪圖選項、bottle_points_csv 與原始巢狀 cast 檔）"""
     payload: dict = {k: v for k, v in cfg.items() if k != "_derived_bathy_tif"}
-    for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif"):
+    search_bases = [Path(cfg[b]).resolve() for b in ("data_dir", "output_dir") if cfg.get(b)]
+    for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif", "bottle_points_csv"):
         p_val = cfg.get(path_key)
-        if p_val and Path(p_val).exists():
-            st = Path(p_val).stat()
+        if not p_val:
+            continue
+        cand = Path(p_val)
+        if not cand.exists() and not cand.is_absolute():
+            for base in search_bases:
+                if (base / cand).exists():
+                    cand = base / cand
+                    break
+        if cand.exists() and cand.is_file():
+            st = cand.stat()
             payload[f"_{path_key}_stat"] = [st.st_size, int(st.st_mtime)]
+
     ctd_dir = cfg.get("ctd_dir")
     if ctd_dir and Path(ctd_dir).exists():
-        ctd_root = Path(ctd_dir)
+        ctd_root = Path(ctd_dir).resolve()
+        out_root = Path(cfg["output_dir"]).resolve() if cfg.get("output_dir") else None
+        raw_candidates = []
+        for p in ctd_root.rglob("*"):
+            if not p.is_file() or p.suffix.lower() not in {".hex", ".cnv", ".xmlcon"}:
+                continue
+            p_res = p.resolve()
+            if out_root is not None:
+                try:
+                    p_res.relative_to(out_root)
+                    continue  # 排除 output_dir 内產生的 cnv 等衍生檔
+                except ValueError:
+                    pass
+            raw_candidates.append(p)
+        has_hex = any(p.suffix.lower() == ".hex" for p in raw_candidates)
+        if has_hex:
+            # 若存在原始 .hex，則以 .hex/.xmlcon 作為來源指紋，避免轉換產出的 .cnv 使指紋失效
+            raw_candidates = [p for p in raw_candidates if p.suffix.lower() in {".hex", ".xmlcon"}]
         files = sorted(
             f"{p.relative_to(ctd_root).as_posix()}:{p.stat().st_size}:{int(p.stat().st_mtime)}"
-            for p in ctd_root.rglob("*")
-            if p.is_file() and p.suffix.lower() in {".hex", ".cnv", ".xmlcon"}
+            for p in raw_candidates
         )
         payload["_ctd_files"] = files
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
@@ -478,17 +513,19 @@ def main():
 
     upstream_reran = False
 
-    def invalidate_downstream_states(step_id: str) -> None:
-        if step_id not in STAGE_ORDER:
-            return
-        idx = STAGE_ORDER.index(step_id)
-        changed = False
-        for ds in STAGE_ORDER[idx + 1:]:
-            if ds in pipeline_state.get("steps", {}) and pipeline_state["steps"][ds].get("status") == "ok":
-                pipeline_state["steps"][ds]["status"] = "stale"
-                changed = True
-        if changed:
-            _atomic_write_json(state_path, pipeline_state)
+    def mark_step_started_and_invalidate_downstream(step_id: str) -> None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        pipeline_state.setdefault("steps", {})[step_id] = {
+            "status": "running",
+            "updated_at": now_iso,
+            "config_hash": cfg_hash,
+        }
+        if step_id in STAGE_ORDER:
+            idx = STAGE_ORDER.index(step_id)
+            for ds in STAGE_ORDER[idx + 1:]:
+                if ds in pipeline_state["steps"] and pipeline_state["steps"][ds].get("status") == "ok":
+                    pipeline_state["steps"][ds]["status"] = "stale"
+        _atomic_write_json(state_path, pipeline_state)
 
     def can_skip_stage(step_id: str) -> list[str] | None:
         if not args.skip_completed or upstream_reran:
@@ -536,7 +573,7 @@ def main():
                 })
                 return
             upstream_reran = True
-            invalidate_downstream_states(step_id)
+            mark_step_started_and_invalidate_downstream(step_id)
             _clean_stale_outputs(step_id, output_dir)
 
         log_path = logs_dir / log_name

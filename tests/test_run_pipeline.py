@@ -431,3 +431,64 @@ class TestRunPipelineP1(unittest.TestCase):
         (nested_dir / "cast_nested.cnv").write_text("*END*\n2.0 24.0\n", encoding="utf-8")
         h3 = run_pipeline.compute_config_hash(base_cfg)
         self.assertNotEqual(h1, h3)
+
+
+    def test_plot_subset_bottle_points_hash_generated_cnv_and_interrupted_step(self):
+        from types import SimpleNamespace
+
+        # 1. Plot-only narrower selected_params subset should pass when only subset PNG exists
+        (self.out_dir / "param_ranges.json").write_text(
+            json.dumps({"temperature": {"min": 10, "max": 30}, "salinity": {"min": 33, "max": 35}}),
+            encoding="utf-8",
+        )
+        (self.out_dir / "section_temperature.png").write_bytes(b"png")
+        subset_verified = run_pipeline.verify_step_outputs("plot", self.out_dir, selected_params=["temperature"])
+        self.assertEqual(len(subset_verified), 1)
+
+        # 2. bottle_points_csv in-place edit must invalidate config_hash
+        bp_csv = self.data_dir / "bottles.csv"
+        bp_csv.write_text("X_Coord,Depth\n121.5,10\n", encoding="utf-8")
+        bp_cfg = {"data_dir": str(self.data_dir), "output_dir": str(self.out_dir), "bottle_points_csv": str(bp_csv)}
+        h_bp1 = run_pipeline.compute_config_hash(bp_cfg)
+        bp_csv.write_text("X_Coord,Depth\n121.5,10\n121.6,25\n", encoding="utf-8")
+        h_bp2 = run_pipeline.compute_config_hash(bp_cfg)
+        self.assertNotEqual(h_bp1, h_bp2)
+
+        # 3. Generated .cnv inside output_dir/cnv/ or alongside .hex must NOT change source hash
+        hex_dir = self.root / "hex_cruise"
+        hex_dir.mkdir()
+        hex_out = hex_dir / "output"
+        (hex_out / "cnv").mkdir(parents=True)
+        (hex_dir / "cast1.hex").write_text("HEXDATA", encoding="utf-8")
+        hex_cfg = {"ctd_dir": str(hex_dir), "output_dir": str(hex_out)}
+        h_hex1 = run_pipeline.compute_config_hash(hex_cfg)
+        (hex_out / "cnv" / "cast1.cnv").write_text("GENERATED", encoding="utf-8")
+        (hex_dir / "cast1_converted.cnv").write_text("GENERATED", encoding="utf-8")
+        h_hex2 = run_pipeline.compute_config_hash(hex_cfg)
+        self.assertEqual(h_hex1, h_hex2)
+
+        # 4. Step state must be marked 'running' before subprocess starts (survives mid-run abort)
+        observed_state_during_run: list[str] = []
+        state_file = self.out_dir / "pipeline_state.json"
+        # Pre-seed cnv as 'ok'
+        cfg_hash = run_pipeline.compute_config_hash({
+            "data_dir": str(self.data_dir),
+            "selected_params": ["temperature"],
+        })
+        state_file.write_text(json.dumps({"version": 1, "steps": {"cnv": {"status": "ok", "config_hash": cfg_hash}}}), encoding="utf-8")
+
+        def crash_during_cnv(cmd, **kwargs):
+            st = json.loads(state_file.read_text(encoding="utf-8"))
+            observed_state_during_run.append(st["steps"]["cnv"]["status"])
+            return SimpleNamespace(returncode=130)
+
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "cnv", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=crash_during_cnv),
+            redirect_stdout(io.StringIO()),
+            self.assertRaises(SystemExit),
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(observed_state_during_run, ["running"])
