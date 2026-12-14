@@ -501,7 +501,11 @@ run_process_config <- function(config_path) {
   write_atomic <- function(write_fn, target_path) {
     tmp_path <- paste0(target_path, ".tmp")
     write_fn(tmp_path)
-    file.rename(tmp_path, target_path)
+    ok <- file.rename(tmp_path, target_path)
+    if (!isTRUE(ok)) {
+      if (file.exists(tmp_path)) unlink(tmp_path)
+      stop("Atomic file rename failed: ", tmp_path, " -> ", target_path)
+    }
   }
 
   write_atomic(function(p) write.csv(station_meta, p, row.names = FALSE), file.path(out_dir, "station_summary.csv"))

@@ -22,6 +22,7 @@ import hashlib
 import argparse
 import shutil
 import subprocess
+from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -81,12 +82,11 @@ class OutputVerificationError(RuntimeError):
 
 
 def read_log_tail(log_path: Path, max_lines: int = 20) -> list[str]:
-    """讀取日誌檔最後 max_lines 行，避免大量 stdout 淹沒代理上下文"""
-    if not log_path.exists():
+    """以串流方式讀取日誌檔最後 max_lines 行，避免將整份 log 載入記憶體"""
+    if max_lines <= 0 or not log_path.exists():
         return []
     with open(log_path, "r", encoding="utf-8", errors="replace") as f:
-        lines = [ln.rstrip("\r\n") for ln in f]
-    return lines[-max_lines:] if max_lines > 0 else []
+        return [ln.rstrip("\r\n") for ln in deque(f, maxlen=max_lines)]
 
 
 def _verify_file_non_empty(path: Path) -> None:
@@ -149,10 +149,20 @@ def verify_step_outputs(step_id: str, output_dir: Path, selected_params: list[st
         summary = output_dir / "station_summary.csv"
         profiles = output_dir / "ctd_1m_profiles.csv"
         ranges = output_dir / "param_ranges.json"
+        diva_obs = output_dir / "diva_obs.csv"
+        diva_settings = output_dir / "diva_settings.csv"
+        diva_x = output_dir / "diva_xgrid.csv"
+        diva_y = output_dir / "diva_ygrid.csv"
+        diva_mask = output_dir / "diva_mask.csv"
         _verify_csv_lines(summary, min_lines=2)
         _verify_csv_lines(profiles, min_lines=2)
         _verify_json_non_empty(ranges)
-        verified.extend([summary, profiles, ranges])
+        _verify_csv_lines(diva_obs, min_lines=2)
+        _verify_csv_lines(diva_settings, min_lines=2)
+        _verify_csv_lines(diva_x, min_lines=1)
+        _verify_csv_lines(diva_y, min_lines=1)
+        _verify_csv_lines(diva_mask, min_lines=1)
+        verified.extend([summary, profiles, ranges, diva_obs, diva_settings, diva_x, diva_y, diva_mask])
     elif step_id == "divand":
         params = _resolve_expected_params(output_dir, selected_params)
         if not params:
@@ -179,14 +189,31 @@ def run_cmd(cmd, desc: str, log_path: Path | None = None, quiet: bool = False, t
     if not quiet:
         print(f"[>] 正在執行: {desc}")
     t0 = time.time()
-    if log_path is not None:
-        log_path.parent.mkdir(parents=True, exist_ok=True)
-        with open(log_path, "w", encoding="utf-8", errors="replace") as lf:
-            lf.write(f"$ {' '.join(str(c) for c in cmd)}\n\n")
-            lf.flush()
-            res = subprocess.run(cmd, stdout=lf, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
-    else:
-        res = subprocess.run(cmd)
+    try:
+        if log_path is not None:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_path, "w", encoding="utf-8", errors="replace") as lf:
+                lf.write(f"$ {' '.join(str(c) for c in cmd)}\n\n")
+                lf.flush()
+                res = subprocess.run(cmd, stdout=lf, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        else:
+            res = subprocess.run(cmd)
+    except OSError as exc:
+        dt = time.time() - t0
+        err_msg = f"無法啟動執行檔 ({cmd[0]}): {exc}"
+        if log_path is not None:
+            log_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(log_path, "a", encoding="utf-8", errors="replace") as lf:
+                lf.write(f"[LAUNCHER ERROR] {err_msg}\n")
+        if not quiet:
+            print(f"[ERROR] {desc}: {err_msg}")
+        return {
+            "ok": False,
+            "returncode": 127,
+            "duration_sec": round(dt, 2),
+            "log_file": str(log_path) if log_path else None,
+            "log_tail": [err_msg],
+        }
     dt = time.time() - t0
     if res.returncode != 0:
         tail = read_log_tail(log_path, max_lines=tail_lines) if log_path is not None else []
@@ -226,7 +253,7 @@ def resolve_data_dir(cfg: dict, cfg_file: Path) -> dict:
     if "data_dir" in cfg and cfg["data_dir"]:
         data_p = Path(cfg["data_dir"]).resolve()
         if not data_p.exists():
-            sys.exit(f"錯誤: 找不到指定的資料資料夾: {data_p}")
+            raise FileNotFoundError(f"找不到指定的資料資料夾: {data_p}")
 
         # 1. 輸出資料夾預設為 data_dir/output
         if not cfg.get("output_dir"):
@@ -292,19 +319,21 @@ def _atomic_write_json(path: Path, data: dict) -> None:
 def compute_config_hash(cfg: dict) -> str:
     """計算影響管線輸出的關鍵設定與輸入檔指紋，供檢查點失效判斷"""
     keys = [
-        "selected_casts", "selected_params", "section_mode", "x_axis_type",
-        "max_depth", "grid_nx", "grid_ny", "cr_table_csv", "ctd_dir",
-        "bathy_tif", "gebco_tif", "diva_settings",
+        "data_dir", "output_dir", "selected_casts", "selected_params",
+        "section_mode", "x_axis_type", "max_depth", "grid_nx", "grid_ny",
+        "cr_table_doc", "cr_table_csv", "ctd_dir", "bathy_tif", "gebco_tif",
+        "custom_bm", "bottle_points", "diva_settings",
     ]
     payload: dict = {k: cfg.get(k) for k in keys}
-    cr_csv = cfg.get("cr_table_csv")
-    if cr_csv and Path(cr_csv).exists():
-        st = Path(cr_csv).stat()
-        payload["_cr_csv_stat"] = [st.st_size, int(st.st_mtime)]
+    for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif"):
+        p_val = cfg.get(path_key)
+        if p_val and Path(p_val).exists():
+            st = Path(p_val).stat()
+            payload[f"_{path_key}_stat"] = [st.st_size, int(st.st_mtime)]
     ctd_dir = cfg.get("ctd_dir")
     if ctd_dir and Path(ctd_dir).exists():
         files = sorted(
-            f"{p.name}:{p.stat().st_size}"
+            f"{p.name}:{p.stat().st_size}:{int(p.stat().st_mtime)}"
             for p in Path(ctd_dir).iterdir()
             if p.is_file() and p.suffix.lower() in {".hex", ".cnv", ".xmlcon"}
         )
@@ -350,9 +379,38 @@ def main():
     parser.add_argument("--quiet", "-q", action="store_true", help="精簡終端輸出，完整日誌寫入 output_dir/logs/")
     parser.add_argument("--json-summary", action="store_true", help="結束時輸出單行結構化 JSON 摘要（隱含 --quiet）")
     args = parser.parse_args()
-    if args.from_step and args.step != "all":
-        parser.error("--step 與 --from 不可同時指定")
     quiet = args.quiet or args.json_summary
+    total_t0 = time.time()
+    step_records: list[dict] = []
+
+    def emit_failure_and_exit(
+        failed_step: str,
+        error_msg: str,
+        exit_code: int = 1,
+        log_dir: Path | None = None,
+    ) -> None:
+        log_file_str = None
+        if log_dir is not None:
+            launcher_log = log_dir / "launcher.log"
+            launcher_log.parent.mkdir(parents=True, exist_ok=True)
+            with open(launcher_log, "a", encoding="utf-8", errors="replace") as lf:
+                lf.write(f"[{datetime.now(timezone.utc).isoformat()}] [{failed_step}] {error_msg}\n")
+            log_file_str = str(launcher_log)
+        if args.json_summary:
+            print(json.dumps({
+                "status": "failed",
+                "failed_step": failed_step,
+                "error": error_msg,
+                "log_file": log_file_str,
+                "total_duration_sec": round(time.time() - total_t0, 2),
+                "steps": step_records,
+            }, ensure_ascii=False))
+        else:
+            print(f"[ERROR] {error_msg}")
+        sys.exit(exit_code)
+
+    if args.from_step and args.step != "all":
+        emit_failure_and_exit("launcher", "--step 與 --from 不可同時指定", exit_code=2)
 
     if args.from_step:
         selected_stages = STAGE_ORDER[STAGE_ORDER.index(args.from_step):]
@@ -363,18 +421,29 @@ def main():
 
     cfg_file = Path(args.config).resolve()
     if not cfg_file.exists():
-        sys.exit(f"錯誤: 找不到設定檔: {cfg_file}")
+        emit_failure_and_exit("launcher", f"找不到設定檔: {cfg_file}")
 
-    with open(cfg_file, "r", encoding="utf-8") as f:
-        cfg = json.load(f)
+    try:
+        with open(cfg_file, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        if not isinstance(cfg, dict):
+            raise ValueError("設定檔根節點必須為 JSON 物件")
+    except (json.JSONDecodeError, ValueError, OSError) as exc:
+        emit_failure_and_exit("launcher", f"設定檔讀取或解析失敗 ({cfg_file}): {exc}")
 
     # 若採用集中單一資料夾模式 (data_dir)，自動補齊路徑，但保持原始 job_config.json 唯讀
-    cfg = resolve_data_dir(cfg, cfg_file)
+    try:
+        cfg = resolve_data_dir(cfg, cfg_file)
+    except FileNotFoundError as exc:
+        emit_failure_and_exit("launcher", str(exc))
+
+    if not cfg.get("output_dir"):
+        emit_failure_and_exit("launcher", "設定檔缺少 output_dir 且未提供有效的 data_dir")
+
     output_dir = Path(cfg["output_dir"])
     output_dir.mkdir(parents=True, exist_ok=True)
     logs_dir = output_dir / "logs"
     resolved_cfg_file = output_dir / "resolved_config.json"
-    _atomic_write_json(resolved_cfg_file, cfg)
 
     state_path = output_dir / "pipeline_state.json"
     pipeline_state = load_pipeline_state(state_path)
@@ -387,11 +456,10 @@ def main():
     julia_bin = find_executable("julia", "JULIA_BIN")
     python_bin = sys.executable
 
-    total_t0 = time.time()
-    step_records: list[dict] = []
+    upstream_reran = False
 
     def can_skip_stage(step_id: str) -> list[str] | None:
-        if not args.skip_completed:
+        if not args.skip_completed or upstream_reran:
             return None
         if step_id == "bathy" and args.force_bathy:
             return None
@@ -403,7 +471,20 @@ def main():
         except OutputVerificationError:
             return None
 
+    # Resume / 跳過 bathy 時，保留先前 download_bathymetry.R 寫入的 bathy_tif，避免覆寫遺失
+    if resolved_cfg_file.exists() and not args.force_bathy and not cfg.get("bathy_tif") and not cfg.get("gebco_tif"):
+        if "bathy" not in selected_stages or can_skip_stage("bathy") is not None:
+            try:
+                prev_resolved = json.loads(resolved_cfg_file.read_text(encoding="utf-8"))
+                prev_bathy = prev_resolved.get("bathy_tif")
+                if prev_bathy and Path(prev_bathy).exists():
+                    cfg["bathy_tif"] = prev_bathy
+            except (json.JSONDecodeError, OSError):
+                pass
+    _atomic_write_json(resolved_cfg_file, cfg)
+
     def execute_stage(step_id: str, cmd: list, desc: str, log_name: str, verify: bool = True, track_state: bool = True):
+        nonlocal upstream_reran
         if track_state:
             skipped_outputs = can_skip_stage(step_id)
             if skipped_outputs is not None:
@@ -417,6 +498,7 @@ def main():
                     "verified_outputs": skipped_outputs,
                 })
                 return
+            upstream_reran = True
             _clean_stale_outputs(step_id, output_dir)
 
         log_path = logs_dir / log_name
@@ -516,6 +598,13 @@ def main():
         if args.force_bathy:
             cmd.append("--force")
         execute_stage("bathy", cmd, "Step 0.5: 海床地形下載與測站航線圖繪製", "bathy.log")
+        if resolved_cfg_file.exists():
+            try:
+                updated_cfg = json.loads(resolved_cfg_file.read_text(encoding="utf-8"))
+                if updated_cfg.get("bathy_tif"):
+                    cfg["bathy_tif"] = updated_cfg["bathy_tif"]
+            except (json.JSONDecodeError, OSError):
+                pass
 
     # Step 1: CTD 轉檔與 1m 網格化
     if "cnv" in selected_stages:
