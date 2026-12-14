@@ -110,7 +110,7 @@ python scripts/run_pipeline.py --config ./job_config.json --step plot
 ```
 
 #### Docker 容器化執行 (免裝 R/Julia/GDAL)
-如果你不想在主機繁瑣安裝 R、Julia 與 GDAL 環境，直接透過 Docker 一鍵執行：
+如果不想在主機安裝 R、Julia 與 GDAL 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。注意 Word CR 表（`.doc`/`.docx`）解析依賴 Windows、桌面版 Microsoft Word 與 `pywin32`；在 Linux 容器內執行時，請先於 Windows 產出 `cr_metadata.csv` 並在 `job_config.json` 指定 `cr_table_csv`：
 ```bash
 docker compose up --build
 ```

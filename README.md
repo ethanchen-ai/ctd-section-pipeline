@@ -6,7 +6,7 @@ An agent skill and multi-runtime CLI pipeline to convert raw Sea-Bird CTD casts 
 
 ## Installation
 
-Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml).
+Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml). Parsing Word CR Tables (`.doc`/`.docx`) requires Windows, desktop Microsoft Word, and `pywin32` (`pip install pywin32`).
 
 ### As an Agent Skill
 
@@ -53,6 +53,8 @@ python scripts/run_pipeline.py --config ./job_config.json --step plot
 ```bash
 docker compose up --build
 ```
+
+The Docker container runs Linux and cannot invoke Word COM. When using Docker with a Word CR Table, generate `cr_metadata.csv` on Windows first (`python scripts/parse_cr_table.py --input <cr_doc> --output <work_dir>/cr_metadata.csv`) and set `cr_table_csv` in `./job_config.json`.
 
 ## Privacy & Data Safety
 
