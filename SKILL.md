@@ -8,7 +8,7 @@ description: >-
   2D interpolation, or (4) plotting oceanographic CTD vertical section or contour profiles.
   Do not use for non-CTD ocean data (e.g., ADCP current vectors, satellite SST imagery, Argo floats).
 license: MIT
-compatibility: "Requires Python 3.8+, R >= 4.2.0, and Julia >= 1.9 (or Docker). Windows, macOS, and Linux."
+compatibility: "Requires Python 3.8+, R >= 4.2.0, and Julia >= 1.9 (or Docker). Word CR Table ingestion (.doc/.docx) requires Windows, desktop Microsoft Word, and pywin32."
 metadata:
   author: ethanchen-ai
   version: "1.0.0"
@@ -37,9 +37,9 @@ Choose one input mode:
 - **Single-folder mode (recommended):** User provides `data_dir` containing the CR Table (`.doc`/`.docx`), CTD files (`.hex`/`.XMLCON` or `.cnv`), and an optional GEBCO GeoTIFF/NetCDF. Outputs default to `<data_dir>/output`.
 - **Custom mode:** Specify `ctd_dir`, `cr_table_csv`, and `output_dir` explicitly in `job_config.json`.
 
-Run inspection before asking the user to confirm casts and parameters:
+Run inspection before asking the user to confirm casts and parameters (Word `.doc`/`.docx` parsing requires Windows, desktop Microsoft Word, and `pywin32`; on Linux/Docker, pass a pre-generated `cr_table_csv` in `job_config.json`):
 ```powershell
-python "SKILL_DIR/scripts/parse_cr_table.py" "<cr_doc_or_data_dir>" --out "<work_dir>/cr_metadata.csv"
+python "SKILL_DIR/scripts/parse_cr_table.py" --input "<cr_doc_path>" --output "<work_dir>/cr_metadata.csv"
 Rscript "SKILL_DIR/scripts/process_ctd_cnv.R" --inspect "<ctd_dir>"
 ```
 Ask the user to confirm casts, parameters, and X-axis projection using [`templates/preflight_questions_template.md`](./templates/preflight_questions_template.md), then write `job_config.json` following [`templates/job_config_template.json`](./templates/job_config_template.json). See [`references/guidelines.md`](./references/guidelines.md) for decision rules.
@@ -80,6 +80,7 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json"
 
 ## Troubleshooting
 
+- **Word CR Table parsing fails (`No module named 'win32com'` or non-Windows host):** `parse_cr_table.py` uses Windows Word COM (`pywin32` + desktop Microsoft Word). On macOS, Linux, or Docker, export `cr_metadata.csv` on Windows first and set `cr_table_csv` in `job_config.json`.
 - **Missing Sea-Bird CLI (`DatCnvW.exe`):** Run `python "SKILL_DIR/scripts/ensure_seabird_cli.py"` or set `SEABIRD_DIR` in `.env` (see [`.env.example`](./.env.example)).
 - **Missing R or Julia packages:** Run inside Docker via [`compose.yml`](./compose.yml) (`docker compose up --build`), or set `RSCRIPT_BIN` and `JULIA_BIN` in `.env`.
 - **Bathymetry download fails offline:** Place a local GEBCO GeoTIFF in `BATHYMETRY_CACHE_DIR` or set `gebco_tif` in `job_config.json`.
