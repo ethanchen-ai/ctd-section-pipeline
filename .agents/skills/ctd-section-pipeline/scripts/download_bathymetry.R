@@ -67,11 +67,17 @@ ensure_bathymetry <- function(cfg, pad = 0.5, force = FALSE) {
   s <- floor((min(st$Latitude) - pad) * 4) / 4
   n <- ceiling((max(st$Latitude) + pad) * 4) / 4
 
-  # 1. 優先檢查使用者指定或系統中的 GEBCO 地形檔
+  # 1. 優先檢查使用者指定或環境快取目錄中的 GEBCO 地形檔
+  cache_dir <- Sys.getenv("BATHYMETRY_CACHE_DIR", unset = "")
+  cached_tifs <- if (nzchar(cache_dir) && dir.exists(cache_dir)) {
+    list.files(cache_dir, pattern = "\\.tif$", full.names = TRUE, ignore.case = TRUE)
+  } else {
+    character(0)
+  }
   gebco_candidates <- c(
     cfg$gebco_tif,
     cfg$bathy_tif,
-    "C:/Users/User/Desktop/1/MASTER/data/statistic/231225/R/gebco_2023_n28.0_s24.0_w119.0_e124.0.tif"
+    cached_tifs
   )
   for (f in unique(gebco_candidates)) {
     if (!force && !is.null(f) && file.exists(f)) {
