@@ -12,5 +12,5 @@ services:
     environment:
       - RSCRIPT_BIN=Rscript
       - JULIA_BIN=julia
-    command: ["--config", "./output/job_config.json", "--step", "all"]
+    command: ["--config", "./job_config.json", "--step", "all"]
 

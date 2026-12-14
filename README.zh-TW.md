@@ -1,5 +1,7 @@
 # CTD Section Pipeline (CTD 垂直斷面圖自動化繪製系統)
 
+[English](./README.md) | **繁體中文**
+
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![R: >= 4.2.0](https://img.shields.io/badge/R-%3E%3D%204.2.0-blue.svg)](https://www.r-project.org/)
 [![Julia: >= 1.9](https://img.shields.io/badge/Julia-%3E%3D%201.9-purple.svg)](https://julialang.org/)
@@ -108,7 +110,7 @@ python scripts/run_pipeline.py --config ./job_config.json --step plot
 ```
 
 #### Docker 容器化執行 (免裝 R/Julia/GDAL)
-如果你不想在主機繁瑣安裝 R、Julia 與 GDAL 環境，直接透過 Docker 一鍵執行：
+如果不想在主機安裝 R、Julia 與 GDAL 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。注意 Linux 容器無法執行 Windows 版 Word COM 與 Sea-Bird `DatCnvW.exe` 轉檔工具；使用 Docker 時，請先於 Windows 產出 `cr_metadata.csv`（於 `job_config.json` 指定 `cr_table_csv`）並提供已轉檔的 `.cnv` 檔：
 ```bash
 docker compose up --build
 ```
