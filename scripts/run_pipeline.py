@@ -14,6 +14,8 @@ CTD Section Plotter 一鍵式主調度腳本
   python scripts/run_pipeline.py --config ./output/job_config.json [--step all|bathy|cnv|divand|plot]
 """
 
+from __future__ import annotations
+
 import os
 import sys
 import time
@@ -132,7 +134,12 @@ def _resolve_expected_params(output_dir: Path, selected_params: list[str] | None
     return list(selected_params or [])
 
 
-def verify_step_outputs(step_id: str, output_dir: Path, selected_params: list[str] | None = None) -> list[str]:
+def verify_step_outputs(
+    step_id: str,
+    output_dir: Path,
+    selected_params: list[str] | None = None,
+    bathy_tif: str | None = None,
+) -> list[str]:
     """預設 FAIL 產物校驗：確認步驟執行後真實產物存在且非空"""
     verified: list[Path] = []
     if step_id == "cr_parse":
@@ -144,7 +151,20 @@ def verify_step_outputs(step_id: str, output_dir: Path, selected_params: list[st
         csv_p = output_dir / "station_check.csv"
         _verify_file_non_empty(png)
         _verify_csv_lines(csv_p, min_lines=2)
-        verified.extend([png, csv_p])
+        resolved_bathy = bathy_tif
+        if not resolved_bathy:
+            rcfg_path = output_dir / "resolved_config.json"
+            if rcfg_path.exists():
+                try:
+                    rcfg = json.loads(rcfg_path.read_text(encoding="utf-8"))
+                    resolved_bathy = rcfg.get("bathy_tif") or rcfg.get("gebco_tif")
+                except (json.JSONDecodeError, OSError):
+                    resolved_bathy = None
+        if not resolved_bathy:
+            raise OutputVerificationError("bathy 步驟未產出或設定有效的 bathy_tif 地形檔路徑")
+        bathy_path = Path(resolved_bathy)
+        _verify_file_non_empty(bathy_path)
+        verified.extend([png, csv_p, bathy_path])
     elif step_id == "cnv":
         summary = output_dir / "station_summary.csv"
         profiles = output_dir / "ctd_1m_profiles.csv"
@@ -174,13 +194,17 @@ def verify_step_outputs(step_id: str, output_dir: Path, selected_params: list[st
             _verify_csv_lines(err_csv, min_lines=1)
             verified.extend([int_csv, err_csv])
     elif step_id == "plot":
-        combined = output_dir / "section_ALL_combined.png"
-        _verify_file_non_empty(combined)
-        verified.append(combined)
-        for param in _resolve_expected_params(output_dir, selected_params):
+        params = _resolve_expected_params(output_dir, selected_params)
+        if not params:
+            raise OutputVerificationError("無法判定繪圖預期參數清單 (param_ranges.json 與 selected_params 皆為空)")
+        for param in params:
             single = output_dir / f"section_{param}.png"
             _verify_file_non_empty(single)
             verified.append(single)
+        if len(params) > 1:
+            combined = output_dir / "section_ALL_combined.png"
+            _verify_file_non_empty(combined)
+            verified.append(combined)
     return [str(p) for p in verified]
 
 
@@ -317,14 +341,9 @@ def _atomic_write_json(path: Path, data: dict) -> None:
 
 
 def compute_config_hash(cfg: dict) -> str:
-    """計算影響管線輸出的關鍵設定與輸入檔指紋，供檢查點失效判斷"""
-    keys = [
-        "data_dir", "output_dir", "selected_casts", "selected_params",
-        "section_mode", "x_axis_type", "max_depth", "grid_nx", "grid_ny",
-        "cr_table_doc", "cr_table_csv", "ctd_dir", "bathy_tif", "gebco_tif",
-        "custom_bm", "bottle_points", "diva_settings",
-    ]
-    payload: dict = {k: cfg.get(k) for k in keys}
+    """計算影響管線輸出的完整設定與輸入檔指紋（含繪圖選項與巢狀 cast 檔），供檢查點失效判斷"""
+    # 排除由 download_bathymetry.R 派生寫入的動態欄位以外，其餘設定鍵全數納入雜湊
+    payload: dict = {k: v for k, v in cfg.items() if k != "_derived_bathy_tif"}
     for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif"):
         p_val = cfg.get(path_key)
         if p_val and Path(p_val).exists():
@@ -332,9 +351,10 @@ def compute_config_hash(cfg: dict) -> str:
             payload[f"_{path_key}_stat"] = [st.st_size, int(st.st_mtime)]
     ctd_dir = cfg.get("ctd_dir")
     if ctd_dir and Path(ctd_dir).exists():
+        ctd_root = Path(ctd_dir)
         files = sorted(
-            f"{p.name}:{p.stat().st_size}:{int(p.stat().st_mtime)}"
-            for p in Path(ctd_dir).iterdir()
+            f"{p.relative_to(ctd_root).as_posix()}:{p.stat().st_size}:{int(p.stat().st_mtime)}"
+            for p in ctd_root.rglob("*")
             if p.is_file() and p.suffix.lower() in {".hex", ".cnv", ".xmlcon"}
         )
         payload["_ctd_files"] = files
@@ -458,6 +478,18 @@ def main():
 
     upstream_reran = False
 
+    def invalidate_downstream_states(step_id: str) -> None:
+        if step_id not in STAGE_ORDER:
+            return
+        idx = STAGE_ORDER.index(step_id)
+        changed = False
+        for ds in STAGE_ORDER[idx + 1:]:
+            if ds in pipeline_state.get("steps", {}) and pipeline_state["steps"][ds].get("status") == "ok":
+                pipeline_state["steps"][ds]["status"] = "stale"
+                changed = True
+        if changed:
+            _atomic_write_json(state_path, pipeline_state)
+
     def can_skip_stage(step_id: str) -> list[str] | None:
         if not args.skip_completed or upstream_reran:
             return None
@@ -467,7 +499,12 @@ def main():
         if not prev or prev.get("status") != "ok" or prev.get("config_hash") != cfg_hash:
             return None
         try:
-            return verify_step_outputs(step_id, output_dir, cfg.get("selected_params"))
+            return verify_step_outputs(
+                step_id,
+                output_dir,
+                cfg.get("selected_params"),
+                bathy_tif=cfg.get("bathy_tif") or cfg.get("gebco_tif"),
+            )
         except OutputVerificationError:
             return None
 
@@ -499,6 +536,7 @@ def main():
                 })
                 return
             upstream_reran = True
+            invalidate_downstream_states(step_id)
             _clean_stale_outputs(step_id, output_dir)
 
         log_path = logs_dir / log_name
