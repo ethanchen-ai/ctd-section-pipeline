@@ -107,8 +107,12 @@ function main()
         fi = fi_anom .+ v_mean
         erri = DIVAnd_cpme(mask, (pm1, pm2), (xi_grid, yi_grid), (xobs, yobs), v_anom, (len_x, len_y), cur_eps2)
 
-        writedlm(joinpath(out_dir, "diva_int_$(param_name).csv"), fi, ',')
-        writedlm(joinpath(out_dir, "diva_err_$(param_name).csv"), erri, ',')
+        int_tmp = joinpath(out_dir, ".diva_int_$(param_name).csv.tmp")
+        err_tmp = joinpath(out_dir, ".diva_err_$(param_name).csv.tmp")
+        writedlm(int_tmp, fi, ',')
+        writedlm(err_tmp, erri, ',')
+        mv(int_tmp, joinpath(out_dir, "diva_int_$(param_name).csv"); force=true)
+        mv(err_tmp, joinpath(out_dir, "diva_err_$(param_name).csv"); force=true)
     end
 
     println("[DIVAnd] 所有參數變分內插與 CPME 誤差矩陣計算完成！")
