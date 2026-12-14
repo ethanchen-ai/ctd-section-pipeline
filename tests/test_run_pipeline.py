@@ -46,9 +46,18 @@ class TestRunPipelineP0(unittest.TestCase):
         (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
         (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
         (self.out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
+        # Missing Julia DIVAnd inputs should fail cnv verification
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("cnv", self.out_dir)
+
+        (self.out_dir / "diva_obs.csv").write_text("X_Coord,Depth,temperature\n121.5,1,25.0\n", encoding="utf-8")
+        (self.out_dir / "diva_settings.csv").write_text("param,len_x_ratio,len_y_m,epsilon2\ndefault,0.15,20,0.05\n", encoding="utf-8")
+        (self.out_dir / "diva_xgrid.csv").write_text("121.5\n", encoding="utf-8")
+        (self.out_dir / "diva_ygrid.csv").write_text("1.0\n", encoding="utf-8")
+        (self.out_dir / "diva_mask.csv").write_text("1\n", encoding="utf-8")
 
         cnv_verified = run_pipeline.verify_step_outputs("cnv", self.out_dir)
-        self.assertEqual(len(cnv_verified), 3)
+        self.assertEqual(len(cnv_verified), 8)
 
         # divand should resolve parameter from param_ranges.json
         with self.assertRaises(run_pipeline.OutputVerificationError):
@@ -218,3 +227,101 @@ class TestRunPipelineP1(unittest.TestCase):
             run_pipeline.main()
 
         self.assertEqual(called_third, ["ensure_julia_divand.R", "run_divand_section.jl", "plot_ctd_section.R"])
+
+
+    def test_resume_preserves_bathy_tif_and_upstream_rerun_invalidates_downstream(self):
+        from types import SimpleNamespace
+
+        bathy_file = self.out_dir / "gebco_test.tif"
+        bathy_file.write_bytes(b"tifdata")
+        observed_bathy_in_cnv: list[str | None] = []
+
+        def fake_run(cmd, **kwargs):
+            script_name = Path(cmd[1]).name
+            if script_name == "download_bathymetry.R":
+                cfg_arg = Path(cmd[cmd.index("--config") + 1])
+                rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
+                rcfg["bathy_tif"] = str(bathy_file)
+                cfg_arg.write_text(json.dumps(rcfg), encoding="utf-8")
+                (self.out_dir / "station_map.png").write_bytes(b"png")
+                (self.out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
+            elif script_name == "process_ctd_cnv.R":
+                cfg_arg = Path(cmd[cmd.index("--config") + 1])
+                rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
+                observed_bathy_in_cnv.append(rcfg.get("bathy_tif"))
+                (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
+                (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
+                (self.out_dir / "diva_obs.csv").write_text("X_Coord,Depth,temperature\n121.5,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "diva_settings.csv").write_text("param,len_x_ratio,len_y_m,epsilon2\ndefault,0.15,20,0.05\n", encoding="utf-8")
+                (self.out_dir / "diva_xgrid.csv").write_text("121.5\n", encoding="utf-8")
+                (self.out_dir / "diva_ygrid.csv").write_text("1.0\n", encoding="utf-8")
+                (self.out_dir / "diva_mask.csv").write_text("1\n", encoding="utf-8")
+            elif script_name == "run_divand_section.jl":
+                (self.out_dir / "diva_int_temperature.csv").write_text("25.0\n", encoding="utf-8")
+                (self.out_dir / "diva_err_temperature.csv").write_text("0.1\n", encoding="utf-8")
+            elif script_name == "plot_ctd_section.R":
+                (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
+                (self.out_dir / "section_temperature.png").write_bytes(b"png")
+            return SimpleNamespace(returncode=0)
+
+        # 1. Run bathy only
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "bathy", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(io.StringIO()),
+        ):
+            run_pipeline.main()
+
+        # 2. Resume --from cnv with --skip-completed: bathy_tif must survive in resolved_config.json!
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--from", "cnv", "--skip-completed", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(io.StringIO()),
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(observed_bathy_in_cnv, [str(bathy_file)])
+
+        # 3. Force bathy re-run with --skip-completed: downstream cnv/divand/plot must NOT be skipped
+        buf3 = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "all", "--force-bathy", "--skip-completed", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(buf3),
+        ):
+            run_pipeline.main()
+
+        payload3 = json.loads(buf3.getvalue().strip())
+        self.assertTrue(all(s["status"] == "ok" for s in payload3["steps"]))
+
+    def test_launcher_missing_config_and_missing_executable_emit_json_summary(self):
+        missing_cfg = self.root / "does_not_exist.json"
+        buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(missing_cfg), "--json-summary"]),
+            redirect_stdout(buf),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            run_pipeline.main()
+        self.assertEqual(ctx.exception.code, 1)
+        payload = json.loads(buf.getvalue().strip())
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["failed_step"], "launcher")
+
+        buf2 = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "plot", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value="nonexistent_rscript_bin"),
+            patch.object(run_pipeline.subprocess, "run", side_effect=FileNotFoundError("No such file")),
+            redirect_stdout(buf2),
+            self.assertRaises(SystemExit) as ctx2,
+        ):
+            run_pipeline.main()
+        self.assertEqual(ctx2.exception.code, 127)
+        payload2 = json.loads(buf2.getvalue().strip())
+        self.assertEqual(payload2["status"], "failed")
+        self.assertEqual(payload2["failed_step"], "plot")
