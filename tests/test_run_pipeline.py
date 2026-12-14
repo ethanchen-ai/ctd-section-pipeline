@@ -1,0 +1,220 @@
+import io
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import run_pipeline  # noqa: E402
+
+
+class TestRunPipelineP0(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out_dir = Path(self.tmp.name) / "output"
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_verify_bathy_passes_and_fails_on_empty_or_missing(self):
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("bathy", self.out_dir)
+
+        png = self.out_dir / "station_map.png"
+        csv_p = self.out_dir / "station_check.csv"
+        png.write_bytes(b"")
+        csv_p.write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("bathy", self.out_dir)
+
+        png.write_bytes(b"\x89PNG\r\n\x1a\n")
+        csv_p.write_text("station,lon,lat\n", encoding="utf-8")
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("bathy", self.out_dir)
+
+        csv_p.write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
+        verified = run_pipeline.verify_step_outputs("bathy", self.out_dir)
+        self.assertEqual(len(verified), 2)
+
+    def test_verify_cnv_and_divand_and_plot(self):
+        (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
+        (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
+        (self.out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
+
+        cnv_verified = run_pipeline.verify_step_outputs("cnv", self.out_dir)
+        self.assertEqual(len(cnv_verified), 3)
+
+        # divand should resolve parameter from param_ranges.json
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("divand", self.out_dir, selected_params=["salinity"])
+
+        (self.out_dir / "diva_int_temperature.csv").write_text("25.0,24.5\n", encoding="utf-8")
+        (self.out_dir / "diva_err_temperature.csv").write_text("0.1,0.2\n", encoding="utf-8")
+        divand_verified = run_pipeline.verify_step_outputs("divand", self.out_dir)
+        self.assertEqual(len(divand_verified), 2)
+
+        (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
+        (self.out_dir / "section_temperature.png").write_bytes(b"png")
+        plot_verified = run_pipeline.verify_step_outputs("plot", self.out_dir)
+        self.assertEqual(len(plot_verified), 2)
+
+    def test_run_cmd_redirects_noisy_output_and_truncates_tail_on_failure(self):
+        log_path = self.out_dir / "logs" / "noisy.log"
+        noisy_code = "import sys; [print(f'line-{i}') for i in range(50)]; sys.exit(2)"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            res = run_pipeline.run_cmd(
+                [sys.executable, "-c", noisy_code],
+                "noisy test",
+                log_path=log_path,
+                quiet=True,
+                tail_lines=20,
+            )
+
+        self.assertFalse(res["ok"])
+        self.assertEqual(res["returncode"], 2)
+        self.assertEqual(buf.getvalue(), "")
+        self.assertTrue(log_path.exists())
+        self.assertEqual(len(res["log_tail"]), 20)
+        self.assertEqual(res["log_tail"][0], "line-30")
+        self.assertEqual(res["log_tail"][-1], "line-49")
+
+    def test_cli_json_summary_fails_fast_when_output_missing(self):
+        cfg_path = Path(self.tmp.name) / "job_config.json"
+        cfg_path.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature"],
+            }),
+            encoding="utf-8",
+        )
+        from types import SimpleNamespace
+
+        buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(cfg_path), "--step", "plot", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", return_value=SimpleNamespace(returncode=0)),
+            redirect_stdout(buf),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(ctx.exception.code, 1)
+        payload = json.loads(buf.getvalue().strip())
+        self.assertEqual(payload["status"], "failed")
+        self.assertEqual(payload["failed_step"], "plot")
+        self.assertIn("section_ALL_combined.png", payload["error"])
+        self.assertTrue((self.out_dir / "logs" / "plot.log").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class TestRunPipelineP1(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.data_dir = self.root / "cruise"
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        (self.data_dir / "cr.csv").write_text("cast,lat,lon\n1,25.0,121.5\n", encoding="utf-8")
+        (self.data_dir / "cast1.cnv").write_text("*END*\n1.0 25.0\n", encoding="utf-8")
+        self.out_dir = self.data_dir / "output"
+        self.out_dir.mkdir(parents=True, exist_ok=True)
+        self.cfg_path = self.root / "job_config.json"
+        self.original_cfg_text = json.dumps({
+            "data_dir": str(self.data_dir),
+            "selected_params": ["temperature"],
+        }, indent=2)
+        self.cfg_path.write_text(self.original_cfg_text, encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _fake_runner_factory(self, called_scripts: list[str], out_dir: Path):
+        from types import SimpleNamespace
+
+        def fake_run(cmd, **kwargs):
+            script_name = Path(cmd[1]).name
+            called_scripts.append(script_name)
+            if script_name == "download_bathymetry.R":
+                (out_dir / "station_map.png").write_bytes(b"png")
+                (out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
+            elif script_name == "process_ctd_cnv.R":
+                (out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
+                (out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
+                (out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
+            elif script_name == "run_divand_section.jl":
+                (out_dir / "diva_int_temperature.csv").write_text("25.0,24.5\n", encoding="utf-8")
+                (out_dir / "diva_err_temperature.csv").write_text("0.1,0.2\n", encoding="utf-8")
+            elif script_name == "plot_ctd_section.R":
+                (out_dir / "section_ALL_combined.png").write_bytes(b"png")
+                (out_dir / "section_temperature.png").write_bytes(b"png")
+            return SimpleNamespace(returncode=0)
+
+        return fake_run
+
+    def test_from_flag_and_skip_completed_and_readonly_job_config(self):
+        # Pre-seed stale file that should be cleaned when divand runs
+        (self.out_dir / "diva_int_stale.csv").write_text("999\n", encoding="utf-8")
+        (self.out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
+
+        called: list[str] = []
+        buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--from", "divand", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=self._fake_runner_factory(called, self.out_dir)),
+            redirect_stdout(buf),
+        ):
+            run_pipeline.main()
+
+        # job_config.json stays untouched; resolved_config.json and pipeline_state.json are created
+        self.assertEqual(self.cfg_path.read_text(encoding="utf-8"), self.original_cfg_text)
+        self.assertTrue((self.out_dir / "resolved_config.json").exists())
+        self.assertTrue((self.out_dir / "pipeline_state.json").exists())
+        self.assertFalse((self.out_dir / "diva_int_stale.csv").exists())
+        self.assertEqual(called, ["ensure_julia_divand.R", "run_divand_section.jl", "plot_ctd_section.R"])
+
+        payload = json.loads(buf.getvalue().strip())
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual([s["step"] for s in payload["steps"]], ["divand_env", "divand", "plot"])
+
+        # Second run with --from divand --skip-completed should skip both divand and plot
+        called_second: list[str] = []
+        buf_second = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--from", "divand", "--skip-completed", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=self._fake_runner_factory(called_second, self.out_dir)),
+            redirect_stdout(buf_second),
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(called_second, [])
+        payload_second = json.loads(buf_second.getvalue().strip())
+        self.assertEqual([s["status"] for s in payload_second["steps"]], ["skipped", "skipped"])
+
+        # Changing selected_params invalidates config_hash so --skip-completed re-runs
+        self.cfg_path.write_text(json.dumps({
+            "data_dir": str(self.data_dir),
+            "selected_params": ["temperature", "salinity"],
+        }, indent=2), encoding="utf-8")
+        called_third: list[str] = []
+        buf_third = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--from", "divand", "--skip-completed", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=self._fake_runner_factory(called_third, self.out_dir)),
+            redirect_stdout(buf_third),
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(called_third, ["ensure_julia_divand.R", "run_divand_section.jl", "plot_ctd_section.R"])

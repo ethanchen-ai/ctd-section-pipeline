@@ -498,8 +498,14 @@ run_process_config <- function(config_path) {
 
   all_profiles_clipped <- all_profiles %>% filter(Depth <= max_plot_depth)
 
-  write.csv(station_meta, file.path(out_dir, "station_summary.csv"), row.names = FALSE)
-  write.csv(all_profiles_clipped, file.path(out_dir, "ctd_1m_profiles.csv"), row.names = FALSE)
+  write_atomic <- function(write_fn, target_path) {
+    tmp_path <- paste0(target_path, ".tmp")
+    write_fn(tmp_path)
+    file.rename(tmp_path, target_path)
+  }
+
+  write_atomic(function(p) write.csv(station_meta, p, row.names = FALSE), file.path(out_dir, "station_summary.csv"))
+  write_atomic(function(p) write.csv(all_profiles_clipped, p, row.names = FALSE), file.path(out_dir, "ctd_1m_profiles.csv"))
 
   nx <- ifelse(!is.null(cfg$grid_nx), as.integer(cfg$grid_nx), 300L)
   ny <- ifelse(!is.null(cfg$grid_ny), as.integer(cfg$grid_ny), 300L)
@@ -628,7 +634,7 @@ run_process_config <- function(config_path) {
       )
     }
   }
-  write_json(param_ranges, file.path(out_dir, "param_ranges.json"), auto_unbox = TRUE, pretty = TRUE)
+  write_atomic(function(p) write_json(param_ranges, p, auto_unbox = TRUE, pretty = TRUE), file.path(out_dir, "param_ranges.json"))
   message("[Step 1 完成] 1m 網格化檔案與 DIVAnd 輸入矩陣已輸出至: ", out_dir)
 }
 
