@@ -9,7 +9,7 @@ description: >-
   DO NOT TRIGGER when: task involves non-CTD ocean data (e.g. ADCP current vectors, satellite SST imagery, Argo floats).
 ---
 
-# CTD 自動轉檔與標準斷面圖繪製 (CTD Section Plotter)
+# CTD 自動轉檔與標準斷面圖繪製 (CTD Section Pipeline)
 
 本 Skill 作為 Agent 決策與工作流的唯一核心入口，提供全海域通用的標準端到端作業流程：將 CTD 水下觀測數據結合技術人員手抄 CR Table（Word 檔 Metadata），透過互動式預檢、地形自動下載、Julia `DIVAnd` 二維變分插值與 ODV 標準配色，繪製出版級之空間斷面圖或時間序列剖面圖。
 

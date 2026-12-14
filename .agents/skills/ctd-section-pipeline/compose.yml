@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: Dockerfile
     image: ctd-section-pipeline:latest
-    container_name: ctd_section_plotter
+    container_name: ctd_section_pipeline
     volumes:
       # 掛載主機當前專案目錄至容器 /workspace
       - ./:/workspace

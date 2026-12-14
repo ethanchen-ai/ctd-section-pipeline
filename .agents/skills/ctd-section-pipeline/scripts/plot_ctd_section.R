@@ -143,9 +143,15 @@ run_plot_section <- function(config_path) {
   # 檢查 DIVAnd 內插矩陣是否已存在，若無則自動呼叫 Julia 執行
   expected_diva <- file.path(out_dir, paste0("diva_int_", selected_params, ".csv"))
   if (!all(file.exists(expected_diva))) {
-    script_dir <- dirname(sub("^--file=", "", commandArgs(trailingOnly = FALSE)[grep("^--file=", commandArgs(trailingOnly = FALSE))][1]))
-    if (is.na(script_dir) || !nzchar(script_dir)) {
-      script_dir <- "<skill_scripts_dir>"
+    file_arg <- grep("^--file=", commandArgs(trailingOnly = FALSE), value = TRUE)
+    script_dir <- if (length(file_arg) > 0) dirname(sub("^--file=", "", file_arg[1])) else ""
+    if (!nzchar(script_dir) || !file.exists(file.path(script_dir, "ensure_julia_divand.R"))) {
+      candidates <- c(file.path(getwd(), "scripts"), getwd())
+      hit <- candidates[file.exists(file.path(candidates, "ensure_julia_divand.R"))]
+      if (length(hit) == 0) {
+        stop("Cannot locate scripts directory containing ensure_julia_divand.R; run via Rscript.")
+      }
+      script_dir <- hit[1]
     }
     source(file.path(script_dir, "ensure_julia_divand.R"))
     julia_bin <- ensure_julia_and_divand()
