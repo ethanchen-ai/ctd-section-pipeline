@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import io
 import json
 import sys
@@ -39,8 +41,18 @@ class TestRunPipelineP0(unittest.TestCase):
             run_pipeline.verify_step_outputs("bathy", self.out_dir)
 
         csv_p.write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
-        verified = run_pipeline.verify_step_outputs("bathy", self.out_dir)
-        self.assertEqual(len(verified), 2)
+        # Missing bathy_tif must fail bathy verification
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("bathy", self.out_dir)
+
+        bathy_tif = self.out_dir / "gebco_test.tif"
+        bathy_tif.write_bytes(b"")
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("bathy", self.out_dir, bathy_tif=str(bathy_tif))
+
+        bathy_tif.write_bytes(b"tifdata")
+        verified = run_pipeline.verify_step_outputs("bathy", self.out_dir, bathy_tif=str(bathy_tif))
+        self.assertEqual(len(verified), 3)
 
     def test_verify_cnv_and_divand_and_plot(self):
         (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
@@ -68,10 +80,23 @@ class TestRunPipelineP0(unittest.TestCase):
         divand_verified = run_pipeline.verify_step_outputs("divand", self.out_dir)
         self.assertEqual(len(divand_verified), 2)
 
-        (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
+        # Single-parameter plot should pass WITHOUT section_ALL_combined.png
         (self.out_dir / "section_temperature.png").write_bytes(b"png")
+        plot_verified_single = run_pipeline.verify_step_outputs("plot", self.out_dir)
+        self.assertEqual(len(plot_verified_single), 1)
+
+        # Multi-parameter plot requires section_ALL_combined.png
+        (self.out_dir / "param_ranges.json").write_text(
+            json.dumps({"temperature": {"min": 10, "max": 30}, "salinity": {"min": 33, "max": 35}}),
+            encoding="utf-8",
+        )
+        (self.out_dir / "section_salinity.png").write_bytes(b"png")
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("plot", self.out_dir)
+
+        (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
         plot_verified = run_pipeline.verify_step_outputs("plot", self.out_dir)
-        self.assertEqual(len(plot_verified), 2)
+        self.assertEqual(len(plot_verified), 3)
 
     def test_run_cmd_redirects_noisy_output_and_truncates_tail_on_failure(self):
         log_path = self.out_dir / "logs" / "noisy.log"
@@ -119,7 +144,7 @@ class TestRunPipelineP0(unittest.TestCase):
         payload = json.loads(buf.getvalue().strip())
         self.assertEqual(payload["status"], "failed")
         self.assertEqual(payload["failed_step"], "plot")
-        self.assertIn("section_ALL_combined.png", payload["error"])
+        self.assertIn("section_temperature.png", payload["error"])
         self.assertTrue((self.out_dir / "logs" / "plot.log").exists())
 
 
@@ -325,3 +350,84 @@ class TestRunPipelineP1(unittest.TestCase):
         payload2 = json.loads(buf2.getvalue().strip())
         self.assertEqual(payload2["status"], "failed")
         self.assertEqual(payload2["failed_step"], "plot")
+
+
+    def test_cross_run_upstream_rerun_invalidates_downstream_and_nested_cast_hash(self):
+        from types import SimpleNamespace
+
+        bathy_file = self.out_dir / "gebco_test.tif"
+        bathy_file.write_bytes(b"tifdata")
+        called: list[str] = []
+
+        def fake_run(cmd, **kwargs):
+            script_name = Path(cmd[1]).name
+            called.append(script_name)
+            if script_name == "download_bathymetry.R":
+                cfg_arg = Path(cmd[cmd.index("--config") + 1])
+                rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
+                rcfg["bathy_tif"] = str(bathy_file)
+                cfg_arg.write_text(json.dumps(rcfg), encoding="utf-8")
+                (self.out_dir / "station_map.png").write_bytes(b"png")
+                (self.out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
+            elif script_name == "process_ctd_cnv.R":
+                (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
+                (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
+                (self.out_dir / "diva_obs.csv").write_text("X_Coord,Depth,temperature\n121.5,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "diva_settings.csv").write_text("param,len_x_ratio,len_y_m,epsilon2\ndefault,0.15,20,0.05\n", encoding="utf-8")
+                (self.out_dir / "diva_xgrid.csv").write_text("121.5\n", encoding="utf-8")
+                (self.out_dir / "diva_ygrid.csv").write_text("1.0\n", encoding="utf-8")
+                (self.out_dir / "diva_mask.csv").write_text("1\n", encoding="utf-8")
+            elif script_name == "run_divand_section.jl":
+                (self.out_dir / "diva_int_temperature.csv").write_text("25.0\n", encoding="utf-8")
+                (self.out_dir / "diva_err_temperature.csv").write_text("0.1\n", encoding="utf-8")
+            elif script_name == "plot_ctd_section.R":
+                (self.out_dir / "section_temperature.png").write_bytes(b"png")
+            return SimpleNamespace(returncode=0)
+
+        # 1. Run all
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "all", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(io.StringIO()),
+        ):
+            run_pipeline.main()
+
+        # 2. Re-run cnv only in a separate invocation -> must mark divand & plot stale
+        called.clear()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "cnv", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(io.StringIO()),
+        ):
+            run_pipeline.main()
+
+        state_after_cnv = json.loads((self.out_dir / "pipeline_state.json").read_text(encoding="utf-8"))
+        self.assertEqual(state_after_cnv["steps"]["divand"]["status"], "stale")
+        self.assertEqual(state_after_cnv["steps"]["plot"]["status"], "stale")
+
+        # 3. Resume --from divand --skip-completed -> must NOT skip divand or plot
+        called.clear()
+        buf3 = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--from", "divand", "--skip-completed", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(buf3),
+        ):
+            run_pipeline.main()
+        self.assertEqual(called, ["ensure_julia_divand.R", "run_divand_section.jl", "plot_ctd_section.R"])
+
+        # 4. compute_config_hash must detect plot options and nested cast files
+        base_cfg = {"ctd_dir": str(self.data_dir), "selected_params": ["temperature"]}
+        h1 = run_pipeline.compute_config_hash(base_cfg)
+        h2 = run_pipeline.compute_config_hash({**base_cfg, "cpme_limit": 0.25})
+        self.assertNotEqual(h1, h2)
+
+        nested_dir = self.data_dir / "nested"
+        nested_dir.mkdir()
+        (nested_dir / "cast_nested.cnv").write_text("*END*\n2.0 24.0\n", encoding="utf-8")
+        h3 = run_pipeline.compute_config_hash(base_cfg)
+        self.assertNotEqual(h1, h3)
