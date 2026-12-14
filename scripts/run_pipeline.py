@@ -350,8 +350,16 @@ def _atomic_write_json(path: Path, data: dict) -> None:
     os.replace(tmp_path, path)
 
 
+def _file_sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()[:16]
+
+
 def compute_config_hash(cfg: dict) -> str:
-    """計算影響管線輸出的完整設定與輸入檔指紋（含繪圖選項、bottle_points_csv 與原始巢狀 cast 檔）"""
+    """計算影響管線輸出的完整設定與輸入檔內容指紋，供檢查點失效判斷"""
     payload: dict = {k: v for k, v in cfg.items() if k != "_derived_bathy_tif"}
     search_bases = [Path(cfg[b]).resolve() for b in ("data_dir", "output_dir") if cfg.get(b)]
     for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif", "bottle_points_csv"):
@@ -365,8 +373,7 @@ def compute_config_hash(cfg: dict) -> str:
                     cand = base / cand
                     break
         if cand.exists() and cand.is_file():
-            st = cand.stat()
-            payload[f"_{path_key}_stat"] = [st.st_size, int(st.st_mtime)]
+            payload[f"_{path_key}_sha256"] = _file_sha256(cand)
 
     ctd_dir = cfg.get("ctd_dir")
     if ctd_dir and Path(ctd_dir).exists():
@@ -380,16 +387,19 @@ def compute_config_hash(cfg: dict) -> str:
             if out_root is not None:
                 try:
                     p_res.relative_to(out_root)
-                    continue  # 排除 output_dir 内產生的 cnv 等衍生檔
+                    continue  # 排除 output_dir 內產生的 cnv 等衍生檔
                 except ValueError:
                     pass
             raw_candidates.append(p)
-        has_hex = any(p.suffix.lower() == ".hex" for p in raw_candidates)
-        if has_hex:
-            # 若存在原始 .hex，則以 .hex/.xmlcon 作為來源指紋，避免轉換產出的 .cnv 使指紋失效
-            raw_candidates = [p for p in raw_candidates if p.suffix.lower() in {".hex", ".xmlcon"}]
+        hex_stems = {p.stem.lower() for p in raw_candidates if p.suffix.lower() == ".hex"}
+        if hex_stems:
+            # 僅排除與 .hex 同 stem 的生成 .cnv，保留混合航次中沒有對應 .hex 的來源 .cnv
+            raw_candidates = [
+                p for p in raw_candidates
+                if p.suffix.lower() != ".cnv" or p.stem.lower() not in hex_stems
+            ]
         files = sorted(
-            f"{p.relative_to(ctd_root).as_posix()}:{p.stat().st_size}:{int(p.stat().st_mtime)}"
+            f"{p.relative_to(ctd_root).as_posix()}:{_file_sha256(p)}"
             for p in raw_candidates
         )
         payload["_ctd_files"] = files
@@ -545,8 +555,13 @@ def main():
         except OutputVerificationError:
             return None
 
-    # Resume / 跳過 bathy 時，保留先前 download_bathymetry.R 寫入的 bathy_tif，避免覆寫遺失
-    if resolved_cfg_file.exists() and not args.force_bathy and not cfg.get("bathy_tif") and not cfg.get("gebco_tif"):
+    # Resume / 跳過 bathy 時，僅在 bathy 檢查點有效的情況下還原其已驗證的 bathy_tif（取代可能被 bathy 拒絕的原始設定）
+    bathy_prev = pipeline_state.get("steps", {}).get("bathy", {})
+    bathy_checkpoint_valid = (
+        bathy_prev.get("status") == "ok"
+        and bathy_prev.get("config_hash") == cfg_hash
+    )
+    if resolved_cfg_file.exists() and not args.force_bathy and bathy_checkpoint_valid:
         if "bathy" not in selected_stages or can_skip_stage("bathy") is not None:
             try:
                 prev_resolved = json.loads(resolved_cfg_file.read_text(encoding="utf-8"))

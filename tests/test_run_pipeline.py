@@ -462,8 +462,8 @@ class TestRunPipelineP1(unittest.TestCase):
         (hex_dir / "cast1.hex").write_text("HEXDATA", encoding="utf-8")
         hex_cfg = {"ctd_dir": str(hex_dir), "output_dir": str(hex_out)}
         h_hex1 = run_pipeline.compute_config_hash(hex_cfg)
-        (hex_out / "cnv" / "cast1.cnv").write_text("GENERATED", encoding="utf-8")
-        (hex_dir / "cast1_converted.cnv").write_text("GENERATED", encoding="utf-8")
+        (hex_out / "cnv" / "cast1_converted.cnv").write_text("GENERATED", encoding="utf-8")
+        (hex_dir / "cast1.cnv").write_text("GENERATED", encoding="utf-8")
         h_hex2 = run_pipeline.compute_config_hash(hex_cfg)
         self.assertEqual(h_hex1, h_hex2)
 
@@ -492,3 +492,93 @@ class TestRunPipelineP1(unittest.TestCase):
             run_pipeline.main()
 
         self.assertEqual(observed_state_during_run, ["running"])
+
+
+    def test_mixed_hex_cnv_same_second_edit_and_rejected_bathy_not_reused(self):
+        import os
+        from types import SimpleNamespace
+
+        # 1. Mixed HEX + CNV: cast1.hex + standalone cast2.cnv
+        mix_dir = self.root / "mixed_cruise"
+        mix_dir.mkdir()
+        mix_out = mix_dir / "output"
+        mix_out.mkdir()
+        (mix_dir / "cast1.hex").write_text("HEX1", encoding="utf-8")
+        standalone_cnv = mix_dir / "cast2.cnv"
+        standalone_cnv.write_text("VAL=25.0\n", encoding="utf-8")
+        mix_cfg = {"ctd_dir": str(mix_dir), "output_dir": str(mix_out)}
+
+        h1 = run_pipeline.compute_config_hash(mix_cfg)
+        # Same-stem generated cast1.cnv is ignored
+        (mix_dir / "cast1.cnv").write_text("GEN1", encoding="utf-8")
+        h2 = run_pipeline.compute_config_hash(mix_cfg)
+        self.assertEqual(h1, h2)
+
+        # Same-size edit within the same second on standalone cast2.cnv MUST change hash
+        orig_stat = standalone_cnv.stat()
+        standalone_cnv.write_text("VAL=26.0\n", encoding="utf-8")
+        os.utime(standalone_cnv, ns=(orig_stat.st_atime_ns, orig_stat.st_mtime_ns))
+        h3 = run_pipeline.compute_config_hash(mix_cfg)
+        self.assertNotEqual(h1, h3)
+
+        # 2. Rejected bathy_tif in job_config.json replaced by download_bathymetry.R must not come back on resume
+        rejected_tif = self.root / "rejected_bathy.tif"
+        rejected_tif.write_bytes(b"bad")
+        accepted_tif = self.out_dir / "downloaded_etopo.tif"
+        accepted_tif.write_bytes(b"good")
+        cfg_with_rejected = self.root / "job_rejected.json"
+        cfg_with_rejected.write_text(
+            json.dumps({
+                "data_dir": str(self.data_dir),
+                "bathy_tif": str(rejected_tif),
+                "selected_params": ["temperature"],
+            }),
+            encoding="utf-8",
+        )
+        seen_cnv_bathy: list[str | None] = []
+
+        def fake_run(cmd, **kwargs):
+            script_name = Path(cmd[1]).name
+            if script_name == "download_bathymetry.R":
+                cfg_arg = Path(cmd[cmd.index("--config") + 1])
+                rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
+                rcfg["bathy_tif"] = str(accepted_tif)
+                cfg_arg.write_text(json.dumps(rcfg), encoding="utf-8")
+                (self.out_dir / "station_map.png").write_bytes(b"png")
+                (self.out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
+            elif script_name == "process_ctd_cnv.R":
+                cfg_arg = Path(cmd[cmd.index("--config") + 1])
+                rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
+                seen_cnv_bathy.append(rcfg.get("bathy_tif"))
+                (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
+                (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
+                (self.out_dir / "diva_obs.csv").write_text("X_Coord,Depth,temperature\n121.5,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "diva_settings.csv").write_text("param,len_x_ratio,len_y_m,epsilon2\ndefault,0.15,20,0.05\n", encoding="utf-8")
+                (self.out_dir / "diva_xgrid.csv").write_text("121.5\n", encoding="utf-8")
+                (self.out_dir / "diva_ygrid.csv").write_text("1.0\n", encoding="utf-8")
+                (self.out_dir / "diva_mask.csv").write_text("1\n", encoding="utf-8")
+            elif script_name == "run_divand_section.jl":
+                (self.out_dir / "diva_int_temperature.csv").write_text("25.0\n", encoding="utf-8")
+                (self.out_dir / "diva_err_temperature.csv").write_text("0.1\n", encoding="utf-8")
+            elif script_name == "plot_ctd_section.R":
+                (self.out_dir / "section_temperature.png").write_bytes(b"png")
+            return SimpleNamespace(returncode=0)
+
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(cfg_with_rejected), "--step", "bathy", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(io.StringIO()),
+        ):
+            run_pipeline.main()
+
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(cfg_with_rejected), "--from", "cnv", "--skip-completed", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_run),
+            redirect_stdout(io.StringIO()),
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(seen_cnv_bathy, [str(accepted_tif)])
