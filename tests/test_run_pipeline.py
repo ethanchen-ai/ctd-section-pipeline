@@ -582,3 +582,72 @@ class TestRunPipelineP1(unittest.TestCase):
             run_pipeline.main()
 
         self.assertEqual(seen_cnv_bathy, [str(accepted_tif)])
+
+    def test_divand_overshoot_diagnostics_surfaced_in_json_summary(self):
+        from types import SimpleNamespace
+
+        (self.out_dir / "param_ranges.json").write_text(
+            json.dumps({"temperature": {"obs_min": 18.0, "obs_max": 28.0}}),
+            encoding="utf-8",
+        )
+        diag_payload = {
+            "tolerance": 1e-6,
+            "any_overshoot": True,
+            "overshoot_params": ["temperature"],
+            "parameters": {
+                "temperature": {
+                    "obs_min": 18.0,
+                    "obs_max": 28.0,
+                    "fi_min": 17.42,
+                    "fi_max": 28.15,
+                    "below_obs_count": 14,
+                    "above_obs_count": 3,
+                    "overshoot_detected": True,
+                }
+            },
+        }
+
+        def fake_divand(cmd, **kwargs):
+            script_name = Path(cmd[1]).name
+            if script_name == "run_divand_section.jl":
+                (self.out_dir / "diva_int_temperature.csv").write_text("25.0,24.5\n", encoding="utf-8")
+                (self.out_dir / "diva_err_temperature.csv").write_text("0.1,0.2\n", encoding="utf-8")
+                (self.out_dir / "diva_diagnostics.json").write_text(json.dumps(diag_payload), encoding="utf-8")
+            return SimpleNamespace(returncode=0)
+
+        buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "divand", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_divand),
+            redirect_stdout(buf),
+        ):
+            run_pipeline.main()
+
+        lines = [ln for ln in buf.getvalue().splitlines() if ln.strip()]
+        self.assertEqual(len(lines), 1)
+        payload = json.loads(lines[0])
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(len(payload["warnings"]), 1)
+        self.assertIn("temperature", payload["warnings"][0])
+        self.assertIn("temperature", payload["divand_overshoot"])
+        self.assertEqual(payload["divand_overshoot"]["temperature"]["below_obs_count"], 14)
+        self.assertEqual(payload["divand_overshoot"]["temperature"]["above_obs_count"], 3)
+        divand_step = [s for s in payload["steps"] if s["step"] == "divand"][0]
+        self.assertIn("warnings", divand_step)
+        self.assertIn("divand_overshoot", divand_step)
+        self.assertTrue(any(p.endswith("diva_diagnostics.json") for p in divand_step["verified_outputs"]))
+
+        # Skipped divand run still surfaces diagnostics in --json-summary
+        buf_skip = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "divand", "--skip-completed", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_divand),
+            redirect_stdout(buf_skip),
+        ):
+            run_pipeline.main()
+
+        payload_skip = json.loads(buf_skip.getvalue().strip())
+        self.assertEqual(payload_skip["steps"][0]["status"], "skipped")
+        self.assertIn("temperature", payload_skip["divand_overshoot"])
