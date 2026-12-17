@@ -87,8 +87,10 @@ build_bottom_polygon <- function(station_meta, x_axis_type, section_mode, max_pl
 
 # 尋找系統中的 Sea-Bird DatCnvW.exe
 find_datcnv_exe <- function(sbe_cli_dir = NULL) {
+  env_dir <- Sys.getenv("SEABIRD_DIR", unset = "")
   candidates <- c(
     if (!is.null(sbe_cli_dir) && nzchar(sbe_cli_dir)) file.path(sbe_cli_dir, "DatCnvW.exe") else character(0),
+    if (nzchar(env_dir)) file.path(env_dir, "DatCnvW.exe") else character(0),
     "C:/Program Files (x86)/Sea-Bird/SBEDataProcessing-Win32/DatCnvW.exe",
     "C:/Program Files/Sea-Bird/SBEDataProcessing-Win32/DatCnvW.exe"
   )
@@ -112,6 +114,7 @@ parse_xmlcon_sensors <- function(xmlcon_path) {
   }
 
   if (grepl("<PressureSensor", txt)) {
+    add_s("pressure", "prDM", "Pressure, Digiquartz [db]", 65L, 3L)
     add_s("depth", "depSM", "Depth [salt water, m]", 17L, 31L, "<Latitude value=\"25.000000\" />")
   }
   if (grepl("<TemperatureSensor", txt)) {
@@ -129,11 +132,17 @@ parse_xmlcon_sensors <- function(xmlcon_path) {
   if (grepl("<FluoroWetlabECO_AFL_FL_Sensor", txt)) {
     add_s("fluorescence", "flECO-AFL", "Fluorescence, WET Labs ECO-AFL/FL [mg/m^3]", 93L, 38L)
   }
+  if (grepl("<FluoroChelseaAqua3Sensor", txt)) {
+    add_s("fluorescence", "flC", "Fluorescence, Chelsea Aqua 3 Chl Con [ug/l]", 24L, 60L)
+  }
   if (grepl("<PARLog_SatlanticSensor", txt)) {
     add_s("par", "par/sat/log", "PAR/Logarithmic, Satlantic [umol photons/m^2/sec]", 201L, -1L, "<PAR_Units value=\"0\" />")
   }
   if (grepl("<WET_LabsCStar", txt)) {
     add_s("beamTransmission", "CStarTr0", "Beam Transmission, WET Labs C-Star [%]", 179L, 46L)
+  }
+  if (grepl("<TransChelseaSeatechWetlabCStarSensor", txt)) {
+    add_s("beamTransmission", "xmiss", "Beam Transmission, Chelsea/Seatech [%]", 5L, 46L)
   }
   sensors
 }
@@ -288,29 +297,179 @@ inspect_ctd_folder <- function(ctd_dir) {
   cat(toJSON(res, auto_unbox = TRUE, pretty = TRUE), "\n")
 }
 
-# 為指定 Station_Cast 尋找最佳 .cnv，若無則呼叫 Sea-Bird CLI 轉換 .hex
-resolve_or_convert_cnv <- function(cast_id, ctd_dir, out_dir, sbe_cli_dir = NULL, force_hex = FALSE) {
+cast_id_aliases <- function(cast_id) {
+  cid <- trimws(as.character(cast_id))
+  aliases <- c(cid)
+  if (grepl("-", cid, fixed = TRUE)) {
+    stn <- sub("-.*$", "", cid)
+    cst <- sub("^[^-]+-", "", cid)
+    aliases <- c(aliases, paste0(stn, "d", cst))
+    if (grepl("^[0-9]$", stn)) {
+      aliases <- c(aliases, paste0("0", stn, "d", cst), paste0("0", stn, "-", cst))
+    } else if (grepl("^0+[0-9]+$", stn)) {
+      stn_unpad <- sub("^0+", "", stn)
+      aliases <- c(aliases, paste0(stn_unpad, "-", cst), paste0(stn_unpad, "d", cst))
+    }
+  } else if (grepl("^[A-Za-z0-9]+d[0-9]+$", cid, ignore.case = TRUE)) {
+    stn <- sub("d[0-9]+$", "", cid, ignore.case = TRUE)
+    cst <- sub("^[A-Za-z0-9]+d", "", cid, ignore.case = TRUE)
+    aliases <- c(aliases, paste0(stn, "-", cst))
+    if (grepl("^[0-9]$", stn)) {
+      aliases <- c(aliases, paste0("0", stn, "d", cst))
+    } else if (grepl("^0+[0-9]+$", stn)) {
+      stn_unpad <- sub("^0+", "", stn)
+      aliases <- c(aliases, paste0(stn_unpad, "-", cst), paste0(stn_unpad, "d", cst))
+    }
+  }
+  unique(tolower(aliases))
+}
+
+read_cnv_header_ascii <- function(cnv_path) {
+  fsize <- file.info(cnv_path)$size
+  if (is.na(fsize) || fsize <= 0) return(NULL)
+  raw_bytes <- readBin(cnv_path, what = "raw", n = fsize)
+  end_pos <- grepRaw(charToRaw("*END*"), raw_bytes, fixed = TRUE)
+  hdr_raw <- if (length(end_pos) > 0 && end_pos[1] > 1L) raw_bytes[seq_len(end_pos[1] - 1L)] else raw_bytes
+  hdr_clean <- hdr_raw
+  bad <- (hdr_clean > as.raw(0x7f)) | (hdr_clean == as.raw(0x00))
+  if (any(bad)) hdr_clean[bad] <- as.raw(0x3f)
+  strsplit(rawToChar(hdr_clean), "\r?\n", perl = TRUE)[[1]]
+}
+
+cnv_has_required_params <- function(cnv_path, selected_params = NULL) {
+  hdr <- read_cnv_header_ascii(cnv_path)
+  if (is.null(hdr) || length(hdr) == 0) return(FALSE)
+
+  nval_line <- hdr[grepl("^#\\s*nvalues\\s*=", hdr)]
+  if (length(nval_line) > 0) {
+    nval <- suppressWarnings(as.integer(sub("^#\\s*nvalues\\s*=\\s*(\\d+).*$", "\\1", trimws(nval_line[1]))))
+    if (is.na(nval) || nval <= 0L) return(FALSE)
+  }
+
+  if (is.null(selected_params) || length(selected_params) == 0) return(TRUE)
+
+  name_lines <- hdr[grepl("^#\\s*name\\s+\\d+\\s*=", hdr)]
+  if (length(name_lines) == 0) return(FALSE)
+  codes <- tolower(trimws(sub("^#\\s*name\\s+\\d+\\s*=\\s*([^:]+):.*$", "\\1", name_lines)))
+
+  param_patterns <- list(
+    temperature = "^(t0|t1|tv290|temp)",
+    salinity = "^sal",
+    fluorescence = "^fl",
+    oxygen = "^(sbeox|ox)",
+    par = "^par",
+    beamtransmission = "^(xmiss|cstartr|bat)",
+    sigmatheta = "^sigma",
+    sigmat = "^sigma",
+    conductivity = "^(c0|c1|cond)",
+    depth = "^dep",
+    pressure = "^pr"
+  )
+
+  for (p in selected_params) {
+    p_low <- tolower(p)
+    pat <- param_patterns[[p_low]]
+    if (!is.null(pat)) {
+      if (!any(grepl(pat, codes))) return(FALSE)
+    } else {
+      if (!any(codes == p_low | grepl(paste0("^", p_low, "/"), codes))) return(FALSE)
+    }
+  }
+  TRUE
+}
+
+# Read raw bytes so Latin-1 header bytes (e.g. sigma-theta) never truncate oce::read.ctd.sbe() in Windows C locale.
+sanitize_cnv_for_oce <- function(cnv_path) {
+  fsize <- file.info(cnv_path)$size
+  if (is.na(fsize) || fsize <= 0) stop("CNV file is empty or unreadable: ", cnv_path)
+  raw_bytes <- readBin(cnv_path, what = "raw", n = fsize)
+  end_pos <- grepRaw(charToRaw("*END*"), raw_bytes, fixed = TRUE)
+  if (length(end_pos) == 0) stop("CNV file missing *END* marker: ", cnv_path)
+
+  hdr_raw <- raw_bytes[seq_len(end_pos[1] - 1L)]
+  body_raw <- raw_bytes[seq(end_pos[1], length(raw_bytes))]
+
+  has_non_ascii <- any((hdr_raw > as.raw(0x7f)) | (hdr_raw == as.raw(0x00)))
+  hdr_clean <- hdr_raw
+  if (has_non_ascii) {
+    hdr_clean[(hdr_clean > as.raw(0x7f)) | (hdr_clean == as.raw(0x00))] <- as.raw(0x3f)
+  }
+  hdr_txt <- rawToChar(hdr_clean)
+
+  nval_match <- regmatches(hdr_txt, regexec("(?m)^#\\s*nvalues\\s*=\\s*(\\d+)", hdr_txt, perl = TRUE))[[1]]
+  if (length(nval_match) >= 2) {
+    nval <- suppressWarnings(as.integer(nval_match[2]))
+    if (is.na(nval) || nval <= 0L) {
+      stop(sprintf("CNV file has nvalues <= 0 (%s): %s", nval_match[2], cnv_path))
+    }
+  }
+
+  hdr_norm <- gsub("(?m)^(#\\s*name\\s+\\d+\\s*=\\s*)sigma-[^:]+:", "\\1sigma-t00:", hdr_txt, perl = TRUE)
+  needs_temp <- has_non_ascii || !identical(hdr_norm, hdr_txt)
+  if (!needs_temp) {
+    return(list(path = cnv_path, is_temp = FALSE))
+  }
+
+  tmp_cnv <- tempfile(pattern = "oce_sanitized_", fileext = ".cnv")
+  out_raw <- c(charToRaw(hdr_norm), body_raw)
+  con <- file(tmp_cnv, open = "wb")
+  on.exit(close(con), add = TRUE)
+  writeBin(out_raw, con)
+  list(path = tmp_cnv, is_temp = TRUE)
+}
+
+resolve_or_convert_cnv <- function(cast_id, ctd_dir, out_dir, sbe_cli_dir = NULL, force_hex = FALSE, selected_params = NULL) {
   all_files <- list.files(ctd_dir, full.names = TRUE, recursive = TRUE)
+  base_lower <- tolower(basename(all_files))
+  aliases <- cast_id_aliases(cast_id)
+
   if (!isTRUE(force_hex)) {
     suffixes <- c("_c_f_a.cnv", "_c_f.cnv", "_c.cnv", ".cnv")
-    for (suf in suffixes) {
-      target <- paste0(cast_id, suf)
-      matched <- all_files[tolower(basename(all_files)) == tolower(target)]
-      if (length(matched) > 0) {
-        hdr <- readLines(matched[1], n = 60, warn = FALSE, encoding = "latin1")
-        nval_line <- hdr[grepl("^#\\s*nvalues\\s*=", hdr)]
-        if (length(nval_line) == 0 || !grepl("=\\s*0\\s*$", nval_line[1])) {
-          return(normalizePath(matched[1], winslash = "/"))
+    for (al in aliases) {
+      for (suf in suffixes) {
+        target <- paste0(al, suf)
+        matched <- all_files[base_lower == target]
+        if (length(matched) > 0) {
+          if (cnv_has_required_params(matched[1], selected_params)) {
+            return(normalizePath(matched[1], winslash = "/"))
+          }
+          message(sprintf(
+            "[CNV] 現有檔案 %s 缺少必要參數或資料列為 0，改由 .hex + .XMLCON 轉檔。",
+            basename(matched[1])
+          ))
         }
       }
     }
   }
 
-  # 若無現成 .cnv（或指定從 .hex 開始轉檔），尋找 .hex + .XMLCON 並呼叫 Sea-Bird DatCnvW.exe
-  hex_match <- all_files[tolower(basename(all_files)) == tolower(paste0(cast_id, ".hex"))]
-  xml_match <- all_files[tolower(basename(all_files)) == tolower(paste0(cast_id, ".xmlcon"))]
+  hex_match <- character(0)
+  for (al in aliases) {
+    m <- all_files[base_lower == paste0(al, ".hex")]
+    if (length(m) > 0) {
+      hex_match <- m
+      break
+    }
+  }
+
+  xml_match <- character(0)
+  if (length(hex_match) > 0) {
+    hex_dir <- dirname(hex_match[1])
+    hex_stem <- tolower(tools::file_path_sans_ext(basename(hex_match[1])))
+    same_dir_files <- all_files[dirname(all_files) == hex_dir]
+    xml_match <- same_dir_files[tolower(basename(same_dir_files)) == paste0(hex_stem, ".xmlcon")]
+  }
+  if (length(xml_match) == 0) {
+    for (al in aliases) {
+      m <- all_files[base_lower == paste0(al, ".xmlcon")]
+      if (length(m) > 0) {
+        xml_match <- m
+        break
+      }
+    }
+  }
+
   if (length(hex_match) == 0 || length(xml_match) == 0) {
-    stop(sprintf("找不到測站 %s 的 .cnv 檔案，亦缺少對應的 .hex 或 .XMLCON 原始檔！", cast_id))
+    stop(sprintf("找不到測站 %s 的完整 .cnv 檔案，亦缺少對應的 .hex 或 .XMLCON 原始檔！", cast_id))
   }
 
   datcnv_exe <- find_datcnv_exe(sbe_cli_dir)
@@ -326,6 +485,7 @@ resolve_or_convert_cnv <- function(cast_id, ctd_dir, out_dir, sbe_cli_dir = NULL
   psa_path <- file.path(cnv_out_dir, paste0(cast_id, "_DatCnv.psa"))
   generate_datcnv_psa(xml_match[1], psa_path, dirname(hex_match[1]), cnv_out_dir)
 
+  hex_stem <- tools::file_path_sans_ext(basename(hex_match[1]))
   out_name <- paste0(cast_id, "_c.cnv")
   cmd <- sprintf(
     '"%s" /p"%s" /c"%s" /i"%s" /o"%s" /f"%s" /s',
@@ -336,9 +496,19 @@ resolve_or_convert_cnv <- function(cast_id, ctd_dir, out_dir, sbe_cli_dir = NULL
     normalizePath(cnv_out_dir, winslash = "\\"),
     out_name
   )
-  message("[Sea-Bird CLI] 轉換 ", cast_id, ".hex -> ", out_name)
+  message("[Sea-Bird CLI] 轉換 ", basename(hex_match[1]), " -> ", out_name)
   system(cmd)
   out_cnv <- file.path(cnv_out_dir, out_name)
+  if (!file.exists(out_cnv)) {
+    # DatCnvW names outputs from the input .hex stem + NameAppend ("_c") when NameAppend is set.
+    produced <- list.files(cnv_out_dir, full.names = TRUE)
+    cand <- produced[tolower(basename(produced)) %in% tolower(c(paste0(hex_stem, "_c.cnv"), paste0(hex_stem, ".cnv")))]
+    if (length(cand) > 0) {
+      if (!isTRUE(file.rename(cand[1], out_cnv))) {
+        out_cnv <- cand[1]
+      }
+    }
+  }
   if (!file.exists(out_cnv)) {
     stop("Sea-Bird CLI 轉換失敗，未產生檔案: ", out_cnv)
   }
@@ -358,20 +528,34 @@ run_process_config <- function(config_path) {
   x_axis_type <- ifelse(is.null(cfg$x_axis_type), "lon", cfg$x_axis_type)
   force_hex <- isTRUE(cfg$force_hex)
 
-  # 讀取 CR Table Metadata (若有提供)
   cr_df <- NULL
   if (!is.null(cfg$cr_table_csv) && file.exists(cfg$cr_table_csv)) {
-    cr_df <- read.csv(cfg$cr_table_csv, stringsAsFactors = FALSE)
+    cr_df <- read.csv(cfg$cr_table_csv, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+    names(cr_df) <- sub("^\\ufeff", "", names(cr_df))
   }
 
   profiles_list <- list()
   station_meta_list <- list()
 
   for (cast_id in selected_casts) {
-    cnv_path <- resolve_or_convert_cnv(cast_id, ctd_dir, out_dir, cfg$sbe_cli_dir, force_hex = force_hex)
+    cnv_path <- resolve_or_convert_cnv(
+      cast_id,
+      ctd_dir,
+      out_dir,
+      cfg$sbe_cli_dir,
+      force_hex = force_hex,
+      selected_params = selected_params
+    )
     message("讀取 CTD 檔案: ", basename(cnv_path), " (Cast: ", cast_id, ")")
 
-    ctd_raw <- suppressWarnings(oce::read.ctd.sbe(cnv_path))
+    sanitized <- sanitize_cnv_for_oce(cnv_path)
+    ctd_raw <- tryCatch(
+      suppressWarnings(oce::read.ctd.sbe(sanitized$path)),
+      finally = if (isTRUE(sanitized$is_temp)) unlink(sanitized$path)
+    )
+    if (length(ctd_raw@data) == 0 || length(ctd_raw@data[[1]]) == 0) {
+      stop("Parsed CTD object has 0 scans (nvalues == 0): ", cnv_path)
+    }
     ctd_down <- tryCatch(oce::ctdTrim(ctd_raw, method = "downcast"), error = function(e) ctd_raw)
     ctd_1m <- tryCatch(oce::ctdDecimate(ctd_down, p = 1), error = function(e) ctd_down)
 
@@ -393,7 +577,8 @@ run_process_config <- function(config_path) {
         lon_val <- as.numeric(cr_row$Longitude[1])
         bot_depth <- suppressWarnings(as.numeric(cr_row$Bottom_Depth[1]))
         date_str <- as.character(cr_row$Date[1])
-        start_time <- sprintf("%04d", as.integer(cr_row$Start_Time[1]))
+        st_int <- suppressWarnings(as.integer(cr_row$Start_Time[1]))
+        start_time <- if (!is.na(st_int)) sprintf("%04d", st_int) else as.character(cr_row$Start_Time[1])
       }
     }
 
@@ -412,7 +597,6 @@ run_process_config <- function(config_path) {
       stringsAsFactors = FALSE
     )
 
-    # 提取使用者指定的參數（不做額外自動衍生計算）
     for (p in selected_params) {
       if (p %in% names(data_slot)) {
         df_cast[[p]] <- as.numeric(data_slot[[p]])
@@ -421,6 +605,9 @@ run_process_config <- function(config_path) {
           tolower(names(data_slot)) == tolower(p) |
           grepl(paste0("^", tolower(p), "/"), tolower(names(data_slot)))
         ]
+        if (length(matched_col) == 0 && tolower(p) == "sigmatheta") {
+          matched_col <- names(data_slot)[tolower(names(data_slot)) %in% c("sigmat", "sigma0")]
+        }
         if (length(matched_col) > 0) {
           df_cast[[p]] <- as.numeric(data_slot[[matched_col[1]]])
         } else {
@@ -454,7 +641,16 @@ run_process_config <- function(config_path) {
   station_meta <- bind_rows(station_meta_list)
 
   if (section_mode == "temporal" || x_axis_type == "time") {
-    dt_parsed <- as.POSIXct(paste0("2026/", station_meta$Date, " ", substr(station_meta$Start_Time, 1, 2), ":", substr(station_meta$Start_Time, 3, 4)), format = "%Y/%m/%d %H:%M", tz = "Asia/Taipei")
+    date_norm <- ifelse(
+      grepl("^\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}$", station_meta$Date),
+      gsub("-", "/", station_meta$Date),
+      paste0("2026/", station_meta$Date)
+    )
+    dt_parsed <- as.POSIXct(
+      paste0(date_norm, " ", substr(station_meta$Start_Time, 1, 2), ":", substr(station_meta$Start_Time, 3, 4)),
+      format = "%Y/%m/%d %H:%M",
+      tz = "Asia/Taipei"
+    )
     if (any(is.na(dt_parsed))) {
       station_meta$X_Coord <- seq_len(nrow(station_meta))
       station_meta$Label <- station_meta$Station_Cast
@@ -574,18 +770,16 @@ run_process_config <- function(config_path) {
       v_max <- max(vals)
       p_low <- tolower(p)
 
-      # 依參數特性設定合適的 breaks 與物理極限 (#3, #5 優化)
       if (grepl("transmission|cstar", p_low)) {
-        # 透光率: 上限嚴格為 100%，主間距 5%，次間距 1%
+        v_min_clamp <- max(0, v_min)
         v_max_clamp <- min(v_max, 100)
-        p_breaks <- pretty(c(v_min, v_max_clamp), n = 10)
-        p_breaks <- p_breaks[p_breaks <= 100]
-        if (length(p_breaks) < 2) p_breaks <- c(min(p_breaks), 100)
+        p_breaks <- pretty(c(v_min_clamp, v_max_clamp), n = 10)
+        p_breaks <- p_breaks[p_breaks >= 0 & p_breaks <= 100]
+        if (length(p_breaks) < 2) p_breaks <- c(max(0, floor(v_min_clamp)), 100)
         major_bin <- 5.0
         minor_bin <- 1.0
-        rec_bm <- c(100.0, min(p_breaks), major_bin, minor_bin)
+        rec_bm <- c(100.0, max(0.0, min(p_breaks)), major_bin, minor_bin)
       } else if (grepl("par", p_low)) {
-        # PAR: 下限嚴格為 0，海洋表層光衰減劇烈，主間距設為 20 (或 10)，次間距 5
         v_min_clamp <- max(0, v_min)
         p_breaks <- pretty(c(v_min_clamp, v_max), n = 10)
         major_bin <- min(20.0, round((p_breaks[2] - p_breaks[1]) / 2, 1))
@@ -593,31 +787,29 @@ run_process_config <- function(config_path) {
         minor_bin <- major_bin / 4
         rec_bm <- c(max(p_breaks), 0.0, major_bin, minor_bin)
       } else if (grepl("fluo", p_low)) {
-        # 螢光: 下限 0，主間距 0.5 (或 0.2)，次間距 0.1
         v_min_clamp <- max(0, v_min)
         p_breaks <- pretty(c(v_min_clamp, v_max), n = 10)
         major_bin <- 0.5
         minor_bin <- 0.1
         rec_bm <- c(max(p_breaks), 0.0, major_bin, minor_bin)
       } else if (grepl("temp", p_low)) {
-        # 溫度: 主間距 1.0 °C，次間距 0.25 °C (比原先 2 °C 更細緻呈現溫躍層)
         p_breaks <- pretty(c(v_min, v_max), n = 10)
         major_bin <- 1.0
         minor_bin <- 0.25
         rec_bm <- c(max(p_breaks), min(p_breaks), major_bin, minor_bin)
       } else if (grepl("sal", p_low)) {
-        # 鹽度: 主間距 0.2 psu，次間距 0.05 psu
         p_breaks <- pretty(c(v_min, v_max), n = 10)
         major_bin <- 0.2
         minor_bin <- 0.05
         rec_bm <- c(max(p_breaks), min(p_breaks), major_bin, minor_bin)
       } else if (grepl("oxy", p_low)) {
-        # 溶氧: 下限 0，主間距 0.5，次間距 0.1
         v_min_clamp <- max(0, v_min)
         p_breaks <- pretty(c(v_min_clamp, v_max), n = 10)
+        p_breaks <- p_breaks[p_breaks >= 0]
+        if (length(p_breaks) < 2) p_breaks <- c(max(0, floor(v_min_clamp * 2) / 2), ceiling(v_max * 2) / 2)
         major_bin <- 0.5
         minor_bin <- 0.1
-        rec_bm <- c(max(p_breaks), 0.0, major_bin, minor_bin)
+        rec_bm <- c(max(p_breaks), max(0.0, min(p_breaks)), major_bin, minor_bin)
       } else if (grepl("sigma|dens", p_low)) {
         # 密度: 主間距 0.5，次間距 0.1
         p_breaks <- pretty(c(v_min, v_max), n = 10)

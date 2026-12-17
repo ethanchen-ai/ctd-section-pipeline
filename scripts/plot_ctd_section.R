@@ -19,11 +19,10 @@ suppressPackageStartupMessages({
 
 ODV_colours <- c("#feb483", "#d31f2a", "#ffc000", "#27ab19", "#0db5e6", "#7139fe", "#d16cfa")
 
-# 常見水文參數之預設顯示標題與單位 (#9 優化：標題統一使用 expression(bold(...)) 確保粗體一致)
 default_labels <- list(
   temperature = list(
-    title = expression(bold("Temperature (°C)")),
-    legend = expression(atop(bold("Temperature"), "( °C )")),
+    title = expression(bold("Temperature ("*degree*"C)")),
+    legend = expression(atop(bold("Temperature"), "( "*degree*"C )")),
     clamp_zero = FALSE
   ),
   salinity = list(
@@ -125,6 +124,45 @@ build_bottom_polygon <- function(station_meta, x_axis_type, section_mode, max_pl
   data.frame(X_Coord = x_seq, depth_smooth = d_smooth, ymin = max_plot_depth)
 }
 
+compute_par_1percent_curve <- function(profiles_csv, station_meta, max_plot_depth) {
+  if (!file.exists(profiles_csv)) return(NULL)
+  prof <- read.csv(profiles_csv, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+  names(prof) <- sub("^\\ufeff", "", names(prof))
+  if (!all(c("Station_Cast", "Depth", "par") %in% names(prof))) return(NULL)
+
+  rows <- list()
+  st_ord <- station_meta %>% arrange(X_Coord)
+  for (i in seq_len(nrow(st_ord))) {
+    cid <- st_ord$Station_Cast[i]
+    xval <- st_ord$X_Coord[i]
+    sub_df <- prof %>%
+      filter(Station_Cast == cid, is.finite(Depth), is.finite(par)) %>%
+      arrange(Depth)
+    if (nrow(sub_df) < 2) next
+    z <- as.numeric(sub_df$Depth)
+    pp <- as.numeric(sub_df$par)
+    if (!is.finite(pp[1]) || pp[1] <= 0) next
+    threshold <- 0.01 * pp[1]
+    cross_idx <- which(pp[-length(pp)] > threshold & pp[-1] <= threshold)
+    if (length(cross_idx) == 0) next
+    j <- cross_idx[1]
+    z_cross <- z[j] + (z[j + 1] - z[j]) * (threshold - pp[j]) / (pp[j + 1] - pp[j])
+    if (is.finite(z_cross)) {
+      rows[[length(rows) + 1]] <- data.frame(
+        Station_Cast = cid,
+        X_Coord = xval,
+        Depth_1pct = z_cross,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  if (length(rows) == 0) return(NULL)
+  out_df <- bind_rows(rows) %>% arrange(X_Coord)
+  summary_txt <- paste(sprintf("%s=%.1fm", out_df$Station_Cast, out_df$Depth_1pct), collapse = ", ")
+  message(sprintf("[Plot] 1%% PAR euphotic depth (%d/%d stations): %s", nrow(out_df), nrow(st_ord), summary_txt))
+  out_df %>% filter(Depth_1pct <= max_plot_depth)
+}
+
 run_plot_section <- function(config_path) {
   cfg <- fromJSON(config_path, simplifyVector = TRUE)
   out_dir <- cfg$output_dir
@@ -132,12 +170,14 @@ run_plot_section <- function(config_path) {
   section_mode <- ifelse(is.null(cfg$section_mode), "spatial", cfg$section_mode)
   x_axis_type <- ifelse(is.null(cfg$x_axis_type), "lon", cfg$x_axis_type)
   cpme_limit <- if (!is.null(cfg$cpme_limit)) as.numeric(cfg$cpme_limit) else if (!is.null(cfg$cpme_threshold)) as.numeric(cfg$cpme_threshold) else 0.35
-  # 地形檔：相容 bathy_tif（download_bathymetry.R 寫入）與舊版 gebco_tif 鍵名
   bathy_tif <- if (!is.null(cfg$bathy_tif)) cfg$bathy_tif else cfg$gebco_tif
   bathy_spar <- if (!is.null(cfg$bathy_spar)) as.numeric(cfg$bathy_spar) else 0.5
   show_legend <- if (!is.null(cfg$show_legend)) isTRUE(cfg$show_legend) else TRUE
+  show_par_1percent <- if (!is.null(cfg$show_par_1percent)) isTRUE(cfg$show_par_1percent) else TRUE
+  plot_title <- if (!is.null(cfg$plot_title) && nzchar(trimws(as.character(cfg$plot_title)))) trimws(as.character(cfg$plot_title)) else NULL
 
-  station_meta <- read.csv(file.path(out_dir, "station_summary.csv"), stringsAsFactors = FALSE)
+  station_meta <- read.csv(file.path(out_dir, "station_summary.csv"), stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+  names(station_meta) <- sub("^\\ufeff", "", names(station_meta))
   param_ranges <- fromJSON(file.path(out_dir, "param_ranges.json"), simplifyVector = TRUE)
 
   # 檢查 DIVAnd 內插矩陣是否已存在，若無則自動呼叫 Julia 執行
@@ -176,20 +216,48 @@ run_plot_section <- function(config_path) {
     ymin = max_plot_depth
   )
 
-  # 設定 X 軸標籤
   x_label <- switch(
     x_axis_type,
-    "lon" = "Longitude (°E)",
-    "lat" = "Latitude (°N)",
+    "lon" = expression(bold("Longitude ("*degree*"E)")),
+    "lat" = expression(bold("Latitude ("*degree*"N)")),
     "dist" = "Distance along transect (km)",
     "time" = "Elapsed Time (hours)",
-    "Longitude (°E)"
+    expression(bold("Longitude ("*degree*"E)"))
   )
 
-  # 若有提供採樣瓶位點 (如營養鹽或生物採樣水層)
   bottle_pts <- NULL
-  if (!is.null(cfg$bottle_points_csv) && file.exists(cfg$bottle_points_csv)) {
-    bottle_pts <- read.csv(cfg$bottle_points_csv, stringsAsFactors = FALSE)
+  if (!is.null(cfg$bottle_points_csv) && nzchar(trimws(as.character(cfg$bottle_points_csv)))) {
+    bp_path <- as.character(cfg$bottle_points_csv)
+    if (!file.exists(bp_path)) {
+      stop("bottle_points_csv file not found: ", bp_path)
+    }
+    bottle_pts <- read.csv(bp_path, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+    names(bottle_pts) <- sub("^\\ufeff", "", names(bottle_pts))
+    missing_bp_cols <- setdiff(c("X_Coord", "Depth"), names(bottle_pts))
+    if (length(missing_bp_cols) > 0) {
+      stop(sprintf(
+        "bottle_points_csv missing required column(s): %s (found: %s)",
+        paste(missing_bp_cols, collapse = ", "),
+        paste(names(bottle_pts), collapse = ", ")
+      ))
+    }
+    bottle_pts$X_Coord <- as.numeric(bottle_pts$X_Coord)
+    bottle_pts$Depth <- as.numeric(bottle_pts$Depth)
+    bottle_pts_plotted <- bottle_pts %>% filter(is.finite(X_Coord), is.finite(Depth), Depth <= max_plot_depth)
+    message(sprintf(
+      "[Plot] Loaded bottle points from %s: %d total, %d plotted (Depth <= %.1f m)",
+      basename(bp_path), nrow(bottle_pts), nrow(bottle_pts_plotted), max_plot_depth
+    ))
+    bottle_pts <- bottle_pts_plotted
+  }
+
+  par_1pct_df <- NULL
+  if (show_par_1percent && any(tolower(selected_params) == "par")) {
+    par_1pct_df <- compute_par_1percent_curve(
+      file.path(out_dir, "ctd_1m_profiles.csv"),
+      station_meta,
+      max_plot_depth
+    )
   }
 
   all_plots <- list()
@@ -301,9 +369,17 @@ run_plot_section <- function(config_path) {
         legend.key.height = unit(1.0, "cm")
       )
 
-    if (!is.null(bottle_pts) && all(c("X_Coord", "Depth") %in% names(bottle_pts))) {
+    if (tolower(p_name) == "par" && !is.null(par_1pct_df) && nrow(par_1pct_df) >= 2) {
+      p <- p + geom_line(
+        data = par_1pct_df,
+        aes(x = X_Coord, y = Depth_1pct),
+        colour = "black", linetype = "dashed", linewidth = 0.9, inherit.aes = FALSE
+      )
+    }
+
+    if (!is.null(bottle_pts) && nrow(bottle_pts) > 0) {
       p <- p + geom_point(
-        data = bottle_pts %>% filter(Depth <= max_plot_depth),
+        data = bottle_pts,
         aes(x = X_Coord, y = Depth),
         fill = "white", color = "black", shape = 23, size = 5, inherit.aes = FALSE
       )
@@ -316,9 +392,19 @@ run_plot_section <- function(config_path) {
   }
 
   if (length(all_plots) > 1) {
-    ncol_grid <- min(3, length(all_plots))
+    ncol_grid <- if (!is.null(cfg$combined_ncol) && !is.na(cfg$combined_ncol)) {
+      max(1L, as.integer(cfg$combined_ncol))
+    } else {
+      min(3L, length(all_plots))
+    }
     nrow_grid <- ceiling(length(all_plots) / ncol_grid)
     combined_plot <- wrap_plots(all_plots, ncol = ncol_grid)
+    if (!is.null(plot_title)) {
+      combined_plot <- combined_plot + plot_annotation(
+        title = plot_title,
+        theme = theme(plot.title = element_text(size = 22, face = "bold", hjust = 0.5))
+      )
+    }
     combined_file <- file.path(out_dir, "section_ALL_combined.png")
     ggsave(
       filename = combined_file,

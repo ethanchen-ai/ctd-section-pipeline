@@ -24,8 +24,11 @@
   "grid_nx": 300,
   "grid_ny": 300,
   "cpme_limit": 0.35,
-  "gebco_tif": "<選填: 本地 GEBCO_2026 地形 GeoTIFF/NetCDF 路徑，未填則自動下載>",
+  "gebco_tif": "<選填: 本地 GEBCO_2023 地形 GeoTIFF/NetCDF 路徑，未填則自動下載>",
   "bottle_points_csv": "<選填: 採樣瓶/水層點位 CSV，需包含 X_Coord 與 Depth 欄位>",
+  "combined_ncol": 3,
+  "plot_title": "",
+  "show_par_1percent": true,
   "custom_bm": {
     "temperature": [28.0, 14.0, 1.0, 0.25],
     "salinity": [35.0, 33.5, 0.2, 0.05],
