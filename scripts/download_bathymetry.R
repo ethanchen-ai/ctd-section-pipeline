@@ -24,7 +24,8 @@ get_selected_stations <- function(cfg) {
   if (is.null(cfg$cr_table_csv) || !file.exists(cfg$cr_table_csv)) {
     stop("job_config.json 缺少有效的 cr_table_csv，無法取得測站經緯度。")
   }
-  cr <- read.csv(cfg$cr_table_csv, stringsAsFactors = FALSE, colClasses = c(Station_Cast = "character"))
+  cr <- read.csv(cfg$cr_table_csv, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM", colClasses = c(Station_Cast = "character"))
+  names(cr) <- sub("^\\ufeff", "", names(cr))
   if (!is.null(cfg$selected_casts)) cr <- cr[cr$Station_Cast %in% cfg$selected_casts, ]
   if (nrow(cr) == 0) stop("CR Table 中找不到 selected_casts 對應的測站。")
   cr$Latitude <- as.numeric(cr$Latitude)
@@ -142,7 +143,7 @@ plot_station_map <- function(bathy_path, st, out_png, x_axis_type = "lon") {
     geom_label_repel(data = st, aes(Longitude, Latitude, label = Label), size = 4,
                      min.segment.length = 0, box.padding = 0.6, alpha = 0.9) +
     coord_quickmap(expand = FALSE) +
-    labs(x = "Longitude (°E)", y = "Latitude (°N)",
+    labs(x = expression(bold("Longitude ("*degree*"E)")), y = expression(bold("Latitude ("*degree*"N)")),
          title = "CTD stations & transect (from CR Table metadata)",
          caption = paste0("Bathymetry: ", basename(bathy_path))) +
     theme_bw() +
