@@ -18,8 +18,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# 2. 安裝 Python 套件 (Word 表格解析等)
+# 2. 安裝 Python 套件 (Word 表格解析、水瓶表填寫等)
 RUN pip3 install --no-cache-dir \
+    numpy \
+    openpyxl \
     python-docx \
     python-dotenv \
     requests
