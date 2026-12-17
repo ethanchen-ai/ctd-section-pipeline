@@ -265,6 +265,165 @@ cat("BATHY_OK\\n")
         self.assertEqual(res.returncode, 0, msg=f"Bathymetry probe failed:\n{res.stdout}\n{res.stderr}")
         self.assertIn("BATHY_OK", res.stdout)
 
+    def test_run_divand_writes_diagnostics_and_warns_on_overshoot(self):
+        julia_bin = _resolve_binary("julia", "JULIA_BIN")
+        if not julia_bin:
+            self.skipTest("Julia executable not found (set JULIA_BIN or add julia to PATH)")
+
+        xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=24, ny=20)
+        # Sharp vertical step induces variational Gibbs overshoot in DIVAnd
+        step_rows = []
+        for x in (121.1, 121.4, 121.8, 122.1):
+            for depth in range(5, 85, 5):
+                val = 28.0 if depth <= 30 else 18.0
+                step_rows.append((x, depth, val))
+        with (self.out_dir / "diva_obs.csv").open("w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["X_Coord", "Depth", "temperature"])
+            w.writerows(step_rows)
+
+        res = subprocess.run(
+            [julia_bin, str(SCRIPTS_DIR / "run_divand_section.jl"), str(self.out_dir)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+        self.assertEqual(res.returncode, 0, msg=f"Julia DIVAnd failed:\n{res.stdout}\n{res.stderr}")
+
+        diag_path = self.out_dir / "diva_diagnostics.json"
+        self.assertTrue(diag_path.is_file(), "missing diva_diagnostics.json")
+        diag = json.loads(diag_path.read_text(encoding="utf-8"))
+        self.assertIn("parameters", diag)
+        self.assertIn("temperature", diag["parameters"])
+        t_diag = diag["parameters"]["temperature"]
+        for key in ("obs_min", "obs_max", "fi_min", "fi_max", "below_obs_count", "above_obs_count", "overshoot_detected"):
+            self.assertIn(key, t_diag)
+        self.assertAlmostEqual(t_diag["obs_min"], 18.0, places=6)
+        self.assertAlmostEqual(t_diag["obs_max"], 28.0, places=6)
+        self.assertTrue(t_diag["overshoot_detected"], f"expected overshoot on sharp step: {t_diag}")
+        self.assertGreater(t_diag["below_obs_count"] + t_diag["above_obs_count"], 0)
+        self.assertIn("[DIVAnd] WARNING: overshoot", res.stdout)
+
+    def test_tight_param_ranges_envelope_mask_and_plot_parity(self):
+        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
+        if not rscript_bin:
+            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
+
+        proc_path = (SCRIPTS_DIR / "process_ctd_cnv.R").as_posix()
+        plot_path = (SCRIPTS_DIR / "plot_ctd_section.R").as_posix()
+        prof_path = (self.out_dir / "envelope_profiles.csv").as_posix()
+
+        probe_r = self.out_dir / "probe_parity.R"
+        probe_r.write_text(
+            f"""
+proc_env <- new.env(parent = globalenv())
+capture.output(sys.source("{proc_path}", envir = proc_env))
+
+oxy_bm <- proc_env$compute_recommended_bm("oxygen", 5.253, 6.843)
+stopifnot(abs(oxy_bm[1] - 6.85) < 1e-6)
+stopifnot(abs(oxy_bm[2] - 5.25) < 1e-6)
+stopifnot(abs(oxy_bm[3] - 0.5) < 1e-6)
+stopifnot(abs(oxy_bm[4] - 0.1) < 1e-6)
+
+tr_bm <- proc_env$compute_recommended_bm("beamTransmission", 77.78, 92.12)
+stopifnot(tr_bm[1] <= 100.0 && abs(tr_bm[1] - 93.0) < 1e-6)
+stopifnot(abs(tr_bm[2] - 77.0) < 1e-6)
+
+fl_bm <- proc_env$compute_recommended_bm("fluorescence", 0.01, 0.58)
+stopifnot(abs(fl_bm[1] - 0.6) < 1e-6 && abs(fl_bm[2] - 0.0) < 1e-6)
+
+plot_env <- new.env(parent = globalenv())
+capture.output(sys.source("{plot_path}", envir = plot_env))
+
+opts_150 <- plot_env$resolve_plot_options(list(), "spatial", 150)
+stopifnot(isTRUE(opts_150$station_envelope_mask))
+stopifnot(identical(opts_150$depth_breaks, c(0, 25, 50, 75, 100, 125, 150)))
+stopifnot(identical(opts_150$station_label_color, "#b91c1c"))
+stopifnot(is.null(opts_150$x_decimals))
+
+opts_300 <- plot_env$resolve_plot_options(list(x_decimals = 2, station_envelope_mask = FALSE), "spatial", 300)
+stopifnot(!isTRUE(opts_300$station_envelope_mask))
+stopifnot(identical(opts_300$depth_breaks, seq(0, 300, by = 50)))
+stopifnot(identical(opts_300$x_decimals, 2L))
+
+opts_temp <- plot_env$resolve_plot_options(list(), "temporal", 150)
+stopifnot(!isTRUE(opts_temp$station_envelope_mask))
+
+prof_df <- data.frame(
+  Station_Cast = c("A-1", "A-1", "B-1", "B-1"),
+  Depth = c(5, 40, 5, 120),
+  stringsAsFactors = FALSE
+)
+write.csv(prof_df, "{prof_path}", row.names = FALSE)
+st_meta <- data.frame(
+  Station_Cast = c("A-1", "B-1"),
+  X_Coord = c(121.0, 122.0),
+  Max_Cast_Depth = c(40, 120),
+  stringsAsFactors = FALSE
+)
+xgrid <- c(121.0, 121.5, 122.0)
+env_y <- plot_env$compute_station_depth_envelope("{prof_path}", st_meta, xgrid)
+stopifnot(length(env_y) == 3L)
+stopifnot(abs(env_y[1] - 40) < 1e-6)
+stopifnot(abs(env_y[2] - 80) < 1e-6)
+stopifnot(abs(env_y[3] - 120) < 1e-6)
+cat("PARITY_OK\\n")
+""",
+            encoding="utf-8",
+        )
+
+        res = subprocess.run(
+            [rscript_bin, str(probe_r)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
+        )
+        self.assertEqual(res.returncode, 0, msg=f"Parity probe failed:\n{res.stdout}\n{res.stderr}")
+        self.assertIn("PARITY_OK", res.stdout)
+
+        # Render full PNG with 25 m ticks, x_decimals=2, red station label boxes, and envelope mask
+        xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
+        for param, base, slope_z in [("temperature", 26.0, -0.1), ("oxygen", 6.8, -0.015)]:
+            int_rows = [",".join(f"{base + slope_z * y:.4f}" for y in ygrid) for _ in xgrid]
+            err_rows = [",".join("0.05" for _ in ygrid) for _ in xgrid]
+            (self.out_dir / f"diva_int_{param}.csv").write_text("\n".join(int_rows) + "\n", encoding="utf-8")
+            (self.out_dir / f"diva_err_{param}.csv").write_text("\n".join(err_rows) + "\n", encoding="utf-8")
+        pr = json.loads((self.out_dir / "param_ranges.json").read_text(encoding="utf-8"))
+        pr["oxygen"] = {"obs_min": 5.253, "obs_max": 6.843, "recommended_bm": [6.85, 5.25, 0.5, 0.1]}
+        (self.out_dir / "param_ranges.json").write_text(json.dumps(pr, indent=2), encoding="utf-8")
+
+        cfg_path = self.out_dir / "job_config_parity.json"
+        cfg_path.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "oxygen"],
+                "section_mode": "spatial",
+                "x_axis_type": "lon",
+                "x_decimals": 2,
+                "station_envelope_mask": True,
+                "combined_ncol": 2,
+                "plot_title": "Parity Smoke Test",
+            }),
+            encoding="utf-8",
+        )
+        res_plot = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ctd_section.R"), "--config", str(cfg_path)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_plot.returncode, 0, msg=f"plot_ctd_section.R failed:\n{res_plot.stdout}\n{res_plot.stderr}")
+        self.assertIn("Station depth envelope mask enabled", res_plot.stderr + res_plot.stdout)
+        out_png = self.out_dir / "section_oxygen.png"
+        self.assertTrue(out_png.is_file())
+        self.assertEqual(out_png.read_bytes()[:8], PNG_SIGNATURE)
+
 
 if __name__ == "__main__":
     unittest.main()
