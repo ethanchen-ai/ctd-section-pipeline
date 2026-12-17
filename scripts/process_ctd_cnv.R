@@ -11,19 +11,20 @@ suppressPackageStartupMessages({
   library(jsonlite)
 })
 
-# 計算兩點間大圓距離 (Haversine, 單位: km)
 haversine_km <- function(lon1, lat1, lon2, lat2) {
   R <- 6371.0
   to_rad <- pi / 180.0
   dlon <- (lon2 - lon1) * to_rad
   dlat <- (lat2 - lat1) * to_rad
   a <- sin(dlat / 2)^2 + cos(lat1 * to_rad) * cos(lat2 * to_rad) * sin(dlon / 2)^2
-  c <- 2 * atan2(sqrt(a), sqrt(1 - a))
+  c <- 2 * atan2(sqrt(a), sqrt(pmax(0, 1 - a)))
   R * c
 }
 
 # 沿斷面提取海床地形 (優先 GEBCO 並以 CR Table 實測深度校準，無地形檔則依 CR Table 水深內插)
 build_bottom_polygon <- function(station_meta, x_axis_type, section_mode, max_plot_depth, bathy_tif = NULL, spar = 0.5) {
+  station_meta <- station_meta[order(station_meta$X_Coord), , drop = FALSE]
+
   if (section_mode == "spatial" && !is.null(bathy_tif) && file.exists(bathy_tif) && nrow(station_meta) >= 2 && requireNamespace("terra", quietly = TRUE)) {
     tryCatch({
       bathy <- terra::rast(bathy_tif)
@@ -38,7 +39,17 @@ build_bottom_polygon <- function(station_meta, x_axis_type, section_mode, max_pl
         if (x_axis_type == "lat") {
           x_vec <- pts_xy[, 2]
         } else if (x_axis_type == "dist") {
-          x_vec <- seq(min(station_meta$X_Coord), max(station_meta$X_Coord), length.out = length(depth_vec))
+          x_origin <- station_meta$X_Coord[1]
+          d0 <- haversine_km(coords_mat[1, 1], coords_mat[1, 2], pts_xy[1, 1], pts_xy[1, 2])
+          if (nrow(pts_xy) > 1L) {
+            seg_km <- haversine_km(
+              pts_xy[-nrow(pts_xy), 1], pts_xy[-nrow(pts_xy), 2],
+              pts_xy[-1L, 1], pts_xy[-1L, 2]
+            )
+            x_vec <- x_origin + d0 + c(0, cumsum(seg_km))
+          } else {
+            x_vec <- x_origin + d0
+          }
         } else {
           x_vec <- pts_xy[, 1]
         }
@@ -46,22 +57,32 @@ build_bottom_polygon <- function(station_meta, x_axis_type, section_mode, max_pl
         x_vec <- x_vec[ord]
         depth_vec <- depth_vec[ord]
 
-        smooth_fit <- smooth.spline(x_vec, depth_vec, spar = spar)
-        d_pred <- predict(smooth_fit, x_vec)$y
-
         st_x <- station_meta$X_Coord
         st_cr_depth <- station_meta$Bottom_Depth
-        st_gebco_pred <- predict(smooth_fit, st_x)$y
-        st_offset <- st_cr_depth - st_gebco_pred
+        gebco_min <- min(depth_vec)
+        gebco_max <- max(depth_vec)
 
-        if (length(st_x) >= 4) {
-          offset_fit <- smooth.spline(st_x, st_offset, spar = 0.4)
-          offset_vec <- predict(offset_fit, x_vec)$y
+        if (length(unique(x_vec)) >= 4L) {
+          smooth_fit <- smooth.spline(x_vec, depth_vec, spar = spar)
+          d_pred <- pmin(pmax(predict(smooth_fit, x_vec)$y, gebco_min), gebco_max)
+          st_gebco_pred <- pmin(pmax(predict(smooth_fit, st_x)$y, gebco_min), gebco_max)
         } else {
-          offset_fn <- approxfun(st_x, st_offset, rule = 2)
-          offset_vec <- offset_fn(x_vec)
+          gebco_fn <- approxfun(x_vec, depth_vec, rule = 2, ties = mean)
+          d_pred <- gebco_fn(x_vec)
+          st_gebco_pred <- gebco_fn(st_x)
         }
-        d_calibrated <- pmax(d_pred + offset_vec, 0)
+
+        st_offset <- st_cr_depth - st_gebco_pred
+        # Linear station-offset interpolation prevents cubic ringing on steep shelf edges.
+        offset_vec <- if (length(unique(st_x)) >= 2L) {
+          approxfun(st_x, st_offset, rule = 2, ties = mean)(x_vec)
+        } else {
+          rep(mean(st_offset), length(x_vec))
+        }
+
+        obs_min <- max(min(c(depth_vec, st_cr_depth), na.rm = TRUE), 0)
+        obs_max <- max(c(depth_vec, st_cr_depth), na.rm = TRUE)
+        d_calibrated <- pmin(pmax(d_pred + offset_vec, obs_min), obs_max)
 
         return(data.frame(
           X_Coord = x_vec,
@@ -75,14 +96,22 @@ build_bottom_polygon <- function(station_meta, x_axis_type, section_mode, max_pl
   }
 
   x_seq <- seq(min(station_meta$X_Coord), max(station_meta$X_Coord), length.out = 300)
-  if (nrow(station_meta) >= 4 && length(unique(station_meta$X_Coord)) >= 4) {
-    s_fit <- smooth.spline(station_meta$X_Coord, station_meta$Bottom_Depth, spar = 0.4)
-    d_smooth <- pmax(predict(s_fit, x_seq)$y, 0)
+  obs_min <- max(min(station_meta$Bottom_Depth, na.rm = TRUE), 0)
+  obs_max <- max(station_meta$Bottom_Depth, na.rm = TRUE)
+  if (length(unique(station_meta$X_Coord)) < 2L) {
+    d_smooth <- rep(obs_max, length(x_seq))
   } else {
-    bot_fn <- approxfun(station_meta$X_Coord, station_meta$Bottom_Depth, rule = 2)
-    d_smooth <- bot_fn(x_seq)
+    d_lin <- approxfun(station_meta$X_Coord, station_meta$Bottom_Depth, rule = 2, ties = mean)(x_seq)
+    if (nrow(station_meta) >= 4L && length(unique(station_meta$X_Coord)) >= 4L) {
+      s_fit <- smooth.spline(station_meta$X_Coord, station_meta$Bottom_Depth, spar = 0.4)
+      d_raw <- predict(s_fit, x_seq)$y
+      # Fall back to linear interpolation when smooth.spline overshoots observed depths on steep slopes.
+      d_smooth <- if (any(d_raw < obs_min) || any(d_raw > obs_max)) d_lin else d_raw
+    } else {
+      d_smooth <- d_lin
+    }
   }
-  data.frame(X_Coord = x_seq, depth_smooth = d_smooth, ymin = max_plot_depth)
+  data.frame(X_Coord = x_seq, depth_smooth = pmin(pmax(d_smooth, obs_min), obs_max), ymin = max_plot_depth)
 }
 
 # 尋找系統中的 Sea-Bird DatCnvW.exe
