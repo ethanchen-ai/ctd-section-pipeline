@@ -8,7 +8,7 @@ description: >-
   2D interpolation, or (4) plotting oceanographic CTD vertical section or contour profiles.
   Do not use for non-CTD ocean data (e.g., ADCP current vectors, satellite SST imagery, Argo floats).
 license: MIT
-compatibility: "Requires Python 3.8+, R >= 4.2.0, and Julia >= 1.9 (or Docker). Word CR Table ingestion (.doc/.docx) requires Windows, desktop Microsoft Word, and pywin32."
+compatibility: "Requires Python 3.8+, R >= 4.2.0, and Julia >= 1.9 (or Docker). Word .docx CR Tables parse natively via Python; legacy .doc conversion requires Windows, desktop Microsoft Word, and pywin32."
 metadata:
   author: ethanchen-ai
   version: "1.0.0"
@@ -37,11 +37,12 @@ Choose one input mode:
 - **Single-folder mode (recommended):** User provides `data_dir` containing the CR Table (`.doc`/`.docx`), CTD files (`.hex`/`.XMLCON` or `.cnv`), and an optional GEBCO GeoTIFF/NetCDF. Outputs default to `<data_dir>/output`.
 - **Custom mode:** Specify `ctd_dir`, `cr_table_csv`, and `output_dir` explicitly in `job_config.json`.
 
-Run inspection before asking the user to confirm casts and parameters (Word `.doc`/`.docx` parsing requires Windows, desktop Microsoft Word, and `pywin32`; on Linux/Docker, pass a pre-generated `cr_table_csv` in `job_config.json`):
+Run inspection before asking the user to confirm casts and parameters (`.docx` parses natively in Python; legacy `.doc` conversion requires Windows, desktop Microsoft Word, and `pywin32`; on Linux/Docker with `.doc`, pass a pre-generated `cr_table_csv` in `job_config.json`):
 ```powershell
-python "SKILL_DIR/scripts/parse_cr_table.py" --input "<cr_doc_path>" --output "<work_dir>/cr_metadata.csv"
+python "SKILL_DIR/scripts/parse_cr_table.py" --input "<cr_doc_path>" --output "<work_dir>/cr_metadata.csv" [--year 2026] [--work-type BCR]
 Rscript "SKILL_DIR/scripts/process_ctd_cnv.R" --inspect "<ctd_dir>"
 ```
+- `parse_cr_table.py` strips internal spaces in DMM coordinates, carries forward omitted `Station`/`Date` cells with midnight rollover, filters `Work_Type` (default `BCR`; pass `ALL` to keep all rows), assigns Cast `1` to a single unnumbered station row, writes UTF-8 without BOM, and exits non-zero if 0 records are extracted.
 Ask the user to confirm casts, parameters, and X-axis projection using [`templates/preflight_questions_template.md`](./templates/preflight_questions_template.md), then write `job_config.json` following [`templates/job_config_template.json`](./templates/job_config_template.json). See [`references/guidelines.md`](./references/guidelines.md) for decision rules.
 
 ### 0.5. Bathymetry & Station Map
@@ -69,8 +70,20 @@ julia "SKILL_DIR/scripts/run_divand_section.jl" "<output_dir>"
 ```powershell
 Rscript "SKILL_DIR/scripts/plot_ctd_section.R" --config "<work_dir>/job_config.json"
 ```
-- Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with GEBCO bathymetry masking, CPME masking, and cast trajectory lines.
+- Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with GEBCO bathymetry masking, CPME masking, cast trajectory lines, and locale-safe `plotmath` degree symbols.
+- Optional config keys: `combined_ncol` (grid columns, default `min(3, n_panels)`), `plot_title` (overall combined title), `show_par_1percent` (default `true`; overlays a black dashed 1% surface PAR euphotic depth line on the PAR panel), and `bottle_points_csv` (validated for `X_Coord` and `Depth` columns).
 - Summarize outputs using [`templates/report_template.md`](./templates/report_template.md) and display the generated images.
+
+### 4. Optional Cruise Bottle-List Workbook Filling
+```powershell
+python "SKILL_DIR/scripts/fill_bottle_list.py" `
+  --template "<empty_bottle_list.xlsx>" `
+  --cr-csv "<work_dir>/cr_metadata.csv" `
+  --profiles-csv "<output_dir>/ctd_1m_profiles.csv" `
+  --output "<output_dir>/bottle_list_filled.xlsx"
+```
+- Defaults: `--time-field end`, `--tz-offset 8`, `--mld-method dt02` (de Boyer Montégut et al. 2004 `MLD_DT02`, shallowest depth `z > 10 m` with `|T(z) - T(10 m)| >= 0.2 °C`), `--par1-mode round`, `--day-hours 6-18`, and `Layer` left blank unless `--fill-layer` is explicitly passed.
+- Pass `--export-bottle-points <csv>` (optionally scoped with `--bottle-points-casts 4-3,3-5,...`) to generate `bottle_points_csv` directly for `plot_ctd_section.R`.
 
 ### Master CLI (One-Command Runner)
 To run all steps, a single step (`all`, `bathy`, `cnv`, `divand`, `plot`), or resume from a failed step (`--from <step>`):
@@ -83,7 +96,7 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json"
 
 ## Troubleshooting
 
-- **Word CR Table parsing fails (`No module named 'win32com'` or non-Windows host):** `parse_cr_table.py` uses Windows Word COM (`pywin32` + desktop Microsoft Word). On macOS, Linux, or Docker, export `cr_metadata.csv` on Windows first and set `cr_table_csv` in `job_config.json`.
+- **Legacy `.doc` CR Table parsing fails (`No module named 'win32com'` or non-Windows host):** `.docx` files parse natively with Python's `zipfile` and `xml.etree.ElementTree`, while `.doc` conversion uses Windows Word COM (`pywin32` + desktop Microsoft Word). On macOS, Linux, or Docker, convert `.doc` to `.docx` or export `cr_metadata.csv` on Windows first and set `cr_table_csv` in `job_config.json`.
 - **Missing Sea-Bird CLI (`DatCnvW.exe`):** Run `python "SKILL_DIR/scripts/ensure_seabird_cli.py"` or set `sbe_cli_dir` in `job_config.json` to the directory containing `DatCnvW.exe` (Windows only; on Linux/Docker, supply pre-converted `.cnv` files).
 - **Missing R or Julia packages:** Run inside Docker via [`compose.yml`](./compose.yml) (`docker compose up --build`), or set `RSCRIPT_BIN` and `JULIA_BIN` in `.env`.
 - **Bathymetry download fails offline:** Place a local GEBCO GeoTIFF in `BATHYMETRY_CACHE_DIR` or set `gebco_tif` in `job_config.json`.
