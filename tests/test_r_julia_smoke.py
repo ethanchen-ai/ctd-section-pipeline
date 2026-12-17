@@ -348,6 +348,17 @@ stopifnot(isTRUE(opts_300$station_envelope_mask))
 stopifnot(identical(opts_300$depth_breaks, seq(0, 300, by = 50)))
 stopifnot(identical(opts_300$x_decimals, 2L))
 
+# Adaptive default depth_tick_by across shallow (<50), mid-shelf (50-200), slope (200-500), and deep (>500)
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 20)$depth_tick_by, 5))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 40)$depth_tick_by, 10))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 50)$depth_tick_by, 25))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 200)$depth_tick_by, 25))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 500)$depth_tick_by, 50))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 800)$depth_tick_by, 100))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 1500)$depth_tick_by, 200))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 3000)$depth_tick_by, 500))
+stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 6000)$depth_tick_by, 1000))
+
 opts_temp <- plot_env$resolve_plot_options(list(), "temporal", 150)
 stopifnot(!isTRUE(opts_temp$station_envelope_mask))
 

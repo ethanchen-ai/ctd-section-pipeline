@@ -229,10 +229,27 @@ compute_station_depth_envelope <- function(profiles_csv, station_meta, xgrid) {
   approx(st_x, st_d, xout = xgrid, rule = 2, ties = max)$y
 }
 
+compute_default_depth_tick_by <- function(max_plot_depth) {
+  if (!is.finite(max_plot_depth) || max_plot_depth <= 0) return(25)
+  if (max_plot_depth < 50) {
+    if (max_plot_depth <= 25) return(5)
+    return(10)
+  }
+  if (max_plot_depth <= 200) return(25)
+  if (max_plot_depth <= 500) return(50)
+  raw <- max_plot_depth / 6
+  mag <- 10^floor(log10(raw))
+  norm <- raw / mag
+  if (norm <= 1.5) return(1 * mag)
+  if (norm <= 3.5) return(2 * mag)
+  if (norm <= 7.5) return(5 * mag)
+  10 * mag
+}
+
 resolve_plot_options <- function(cfg, section_mode, max_plot_depth) {
   station_envelope_mask <- isTRUE(cfg$station_envelope_mask)
 
-  default_tick_by <- if (max_plot_depth <= 200) 25 else 50
+  default_tick_by <- compute_default_depth_tick_by(max_plot_depth)
   depth_tick_by <- if (!is.null(cfg$depth_tick_by) && !is.na(cfg$depth_tick_by)) {
     val <- suppressWarnings(as.numeric(cfg$depth_tick_by))
     if (is.finite(val) && val > 0) val else default_tick_by
