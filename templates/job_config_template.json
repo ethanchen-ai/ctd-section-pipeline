@@ -29,7 +29,7 @@
   "combined_ncol": 3,
   "plot_title": "",
   "show_par_1percent": true,
-  "station_envelope_mask": true,
+  "station_envelope_mask": false,
   "depth_tick_by": 25,
   "station_label_color": "#b91c1c",
   "x_decimals": 2,

@@ -338,13 +338,13 @@ plot_env <- new.env(parent = globalenv())
 capture.output(sys.source("{plot_path}", envir = plot_env))
 
 opts_150 <- plot_env$resolve_plot_options(list(), "spatial", 150)
-stopifnot(isTRUE(opts_150$station_envelope_mask))
+stopifnot(!isTRUE(opts_150$station_envelope_mask))
 stopifnot(identical(opts_150$depth_breaks, c(0, 25, 50, 75, 100, 125, 150)))
 stopifnot(identical(opts_150$station_label_color, "#b91c1c"))
 stopifnot(is.null(opts_150$x_decimals))
 
-opts_300 <- plot_env$resolve_plot_options(list(x_decimals = 2, station_envelope_mask = FALSE), "spatial", 300)
-stopifnot(!isTRUE(opts_300$station_envelope_mask))
+opts_300 <- plot_env$resolve_plot_options(list(x_decimals = 2, station_envelope_mask = TRUE), "spatial", 300)
+stopifnot(isTRUE(opts_300$station_envelope_mask))
 stopifnot(identical(opts_300$depth_breaks, seq(0, 300, by = 50)))
 stopifnot(identical(opts_300$x_decimals, 2L))
 
@@ -369,6 +369,20 @@ stopifnot(length(env_y) == 3L)
 stopifnot(abs(env_y[1] - 40) < 1e-6)
 stopifnot(abs(env_y[2] - 80) < 1e-6)
 stopifnot(abs(env_y[3] - 120) < 1e-6)
+
+grid_test <- data.frame(x_idx = c(1L, 2L, 3L), depth = c(60, 90, 110), value = c(20, 20, 20))
+# Default (station_envelope_mask = FALSE) keeps water above seabed unmasked
+vals_default <- grid_test$value
+if (isTRUE(opts_150$station_envelope_mask)) {{
+  vals_default[grid_test$depth > (env_y[grid_test$x_idx] + 1.0)] <- NA
+}}
+stopifnot(all(!is.na(vals_default)))
+# Explicit station_envelope_mask = TRUE masks cells deeper than envelope + 1 m
+vals_masked <- grid_test$value
+if (isTRUE(opts_300$station_envelope_mask)) {{
+  vals_masked[grid_test$depth > (env_y[grid_test$x_idx] + 1.0)] <- NA
+}}
+stopifnot(is.na(vals_masked[1]) && is.na(vals_masked[2]) && !is.na(vals_masked[3]))
 cat("PARITY_OK\\n")
 """,
             encoding="utf-8",
@@ -385,7 +399,7 @@ cat("PARITY_OK\\n")
         self.assertEqual(res.returncode, 0, msg=f"Parity probe failed:\n{res.stdout}\n{res.stderr}")
         self.assertIn("PARITY_OK", res.stdout)
 
-        # Render full PNG with 25 m ticks, x_decimals=2, red station label boxes, and envelope mask
+        # Render full PNG: default omits envelope mask; explicit TRUE enables it
         xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
         for param, base, slope_z in [("temperature", 26.0, -0.1), ("oxygen", 6.8, -0.015)]:
             int_rows = [",".join(f"{base + slope_z * y:.4f}" for y in ygrid) for _ in xgrid]
@@ -396,8 +410,32 @@ cat("PARITY_OK\\n")
         pr["oxygen"] = {"obs_min": 5.253, "obs_max": 6.843, "recommended_bm": [6.85, 5.25, 0.5, 0.1]}
         (self.out_dir / "param_ranges.json").write_text(json.dumps(pr, indent=2), encoding="utf-8")
 
-        cfg_path = self.out_dir / "job_config_parity.json"
-        cfg_path.write_text(
+        cfg_default = self.out_dir / "job_config_parity_default.json"
+        cfg_default.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "oxygen"],
+                "section_mode": "spatial",
+                "x_axis_type": "lon",
+                "x_decimals": 2,
+                "combined_ncol": 2,
+                "plot_title": "Parity Default Smoke Test",
+            }),
+            encoding="utf-8",
+        )
+        res_default = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ctd_section.R"), "--config", str(cfg_default)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_default.returncode, 0, msg=f"plot_ctd_section.R (default) failed:\n{res_default.stdout}\n{res_default.stderr}")
+        self.assertNotIn("Station depth envelope mask enabled", res_default.stderr + res_default.stdout)
+
+        cfg_masked = self.out_dir / "job_config_parity_masked.json"
+        cfg_masked.write_text(
             json.dumps({
                 "output_dir": str(self.out_dir),
                 "selected_params": ["temperature", "oxygen"],
@@ -406,19 +444,19 @@ cat("PARITY_OK\\n")
                 "x_decimals": 2,
                 "station_envelope_mask": True,
                 "combined_ncol": 2,
-                "plot_title": "Parity Smoke Test",
+                "plot_title": "Parity Envelope Smoke Test",
             }),
             encoding="utf-8",
         )
         res_plot = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ctd_section.R"), "--config", str(cfg_path)],
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ctd_section.R"), "--config", str(cfg_masked)],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=120,
         )
-        self.assertEqual(res_plot.returncode, 0, msg=f"plot_ctd_section.R failed:\n{res_plot.stdout}\n{res_plot.stderr}")
+        self.assertEqual(res_plot.returncode, 0, msg=f"plot_ctd_section.R (masked) failed:\n{res_plot.stdout}\n{res_plot.stderr}")
         self.assertIn("Station depth envelope mask enabled", res_plot.stderr + res_plot.stdout)
         out_png = self.out_dir / "section_oxygen.png"
         self.assertTrue(out_png.is_file())
