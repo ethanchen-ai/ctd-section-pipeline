@@ -230,11 +230,7 @@ compute_station_depth_envelope <- function(profiles_csv, station_meta, xgrid) {
 }
 
 resolve_plot_options <- function(cfg, section_mode, max_plot_depth) {
-  station_envelope_mask <- if (!is.null(cfg$station_envelope_mask)) {
-    isTRUE(cfg$station_envelope_mask)
-  } else {
-    identical(section_mode, "spatial")
-  }
+  station_envelope_mask <- isTRUE(cfg$station_envelope_mask)
 
   default_tick_by <- if (max_plot_depth <= 200) 25 else 50
   depth_tick_by <- if (!is.null(cfg$depth_tick_by) && !is.na(cfg$depth_tick_by)) {
