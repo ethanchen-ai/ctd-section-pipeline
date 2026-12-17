@@ -651,3 +651,52 @@ class TestRunPipelineP1(unittest.TestCase):
         payload_skip = json.loads(buf_skip.getvalue().strip())
         self.assertEqual(payload_skip["steps"][0]["status"], "skipped")
         self.assertIn("temperature", payload_skip["divand_overshoot"])
+
+        # Re-running upstream cnv marks divand stale: obsolete diva_diagnostics.json must NOT leak into top-level summary
+        def fake_cnv_only(cmd, **kwargs):
+            script_name = Path(cmd[1]).name
+            if script_name == "process_ctd_cnv.R":
+                (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
+                (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "param_ranges.json").write_text(
+                    json.dumps({"temperature": {"obs_min": 18.0, "obs_max": 28.0}}),
+                    encoding="utf-8",
+                )
+                (self.out_dir / "diva_obs.csv").write_text("X_Coord,Depth,temperature\n121.5,1,25.0\n", encoding="utf-8")
+                (self.out_dir / "diva_settings.csv").write_text("param,len_x_ratio,len_y_m,epsilon2\ndefault,0.15,20,0.05\n", encoding="utf-8")
+                (self.out_dir / "diva_xgrid.csv").write_text("121.5\n", encoding="utf-8")
+                (self.out_dir / "diva_ygrid.csv").write_text("1.0\n", encoding="utf-8")
+                (self.out_dir / "diva_mask.csv").write_text("1\n", encoding="utf-8")
+            return SimpleNamespace(returncode=0)
+
+        buf_cnv = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "cnv", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_cnv_only),
+            redirect_stdout(buf_cnv),
+        ):
+            run_pipeline.main()
+
+        payload_cnv = json.loads(buf_cnv.getvalue().strip())
+        self.assertEqual(payload_cnv["warnings"], [])
+        self.assertEqual(payload_cnv["divand_overshoot"], {})
+
+        # Running plot while divand is marked stale must also not leak obsolete diagnostics
+        def fake_plot_only(cmd, **kwargs):
+            if Path(cmd[1]).name == "plot_ctd_section.R":
+                (self.out_dir / "section_temperature.png").write_bytes(b"png")
+            return SimpleNamespace(returncode=0)
+
+        buf_plot = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "plot", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_plot_only),
+            redirect_stdout(buf_plot),
+        ):
+            run_pipeline.main()
+
+        payload_plot = json.loads(buf_plot.getvalue().strip())
+        self.assertEqual(payload_plot["warnings"], [])
+        self.assertEqual(payload_plot["divand_overshoot"], {})

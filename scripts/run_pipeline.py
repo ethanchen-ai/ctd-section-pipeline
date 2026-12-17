@@ -801,7 +801,15 @@ def main():
         )
 
     total_dt = round(time.time() - total_t0, 2)
-    summary_warnings, divand_overshoot = read_divand_diagnostics(output_dir)
+    divand_state = pipeline_state.get("steps", {}).get("divand", {})
+    divand_checkpoint_valid = (
+        divand_state.get("status") == "ok"
+        and divand_state.get("config_hash") == cfg_hash
+    )
+    if "divand" in selected_stages or divand_checkpoint_valid:
+        summary_warnings, divand_overshoot = read_divand_diagnostics(output_dir)
+    else:
+        summary_warnings, divand_overshoot = [], {}
     if args.json_summary:
         print(json.dumps({
             "status": "ok",
