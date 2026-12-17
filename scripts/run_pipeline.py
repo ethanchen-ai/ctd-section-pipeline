@@ -203,6 +203,10 @@ def verify_step_outputs(
             _verify_csv_lines(int_csv, min_lines=1)
             _verify_csv_lines(err_csv, min_lines=1)
             verified.extend([int_csv, err_csv])
+        diag_json = output_dir / "diva_diagnostics.json"
+        if diag_json.exists():
+            _verify_json_non_empty(diag_json)
+            verified.append(diag_json)
     elif step_id == "plot":
         params = _resolve_expected_params(output_dir, selected_params, prefer_selected=True)
         if not params:
@@ -419,10 +423,53 @@ def load_pipeline_state(state_path: Path) -> dict:
     return {"version": 1, "steps": {}}
 
 
+def _fmt_diag_num(val) -> str:
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return f"{val:.4f}"
+    return str(val)
+
+
+def read_divand_diagnostics(output_dir: Path) -> tuple[list[str], dict[str, dict]]:
+    diag_path = output_dir / "diva_diagnostics.json"
+    if not diag_path.is_file():
+        return [], {}
+    try:
+        data = json.loads(diag_path.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return [], {}
+    if not isinstance(data, dict):
+        return [], {}
+    params_map = data.get("parameters")
+    if not isinstance(params_map, dict):
+        return [], {}
+
+    warnings: list[str] = []
+    overshoot: dict[str, dict] = {}
+    for param, info in params_map.items():
+        if not isinstance(info, dict) or not info.get("overshoot_detected"):
+            continue
+        entry = {
+            "obs_min": info.get("obs_min"),
+            "obs_max": info.get("obs_max"),
+            "fi_min": info.get("fi_min"),
+            "fi_max": info.get("fi_max"),
+            "below_obs_count": int(info.get("below_obs_count") or 0),
+            "above_obs_count": int(info.get("above_obs_count") or 0),
+        }
+        overshoot[param] = entry
+        warnings.append(
+            f"DIVAnd overshoot on {param}: "
+            f"fi=[{_fmt_diag_num(entry['fi_min'])}, {_fmt_diag_num(entry['fi_max'])}] outside "
+            f"obs=[{_fmt_diag_num(entry['obs_min'])}, {_fmt_diag_num(entry['obs_max'])}] "
+            f"(below={entry['below_obs_count']}, above={entry['above_obs_count']})"
+        )
+    return warnings, overshoot
+
+
 def _clean_stale_outputs(step_id: str, output_dir: Path) -> None:
     """重跑特定步驟前清理可能殘留的舊參數矩陣或圖檔，確保重入冪等性"""
     patterns = {
-        "divand": ["diva_int_*.csv", "diva_err_*.csv"],
+        "divand": ["diva_int_*.csv", "diva_err_*.csv", "diva_diagnostics.json"],
         "plot": ["section_*.png"],
     }.get(step_id, [])
     for pat in patterns:
@@ -579,13 +626,19 @@ def main():
             if skipped_outputs is not None:
                 if not quiet:
                     print(f"[SKIP] {desc} (檢查點與產物驗證有效)")
-                step_records.append({
+                skip_rec = {
                     "step": step_id,
                     "status": "skipped",
                     "duration_sec": 0.0,
                     "log_file": None,
                     "verified_outputs": skipped_outputs,
-                })
+                }
+                if step_id == "divand":
+                    diva_warnings, diva_overshoot = read_divand_diagnostics(output_dir)
+                    if diva_warnings:
+                        skip_rec["warnings"] = diva_warnings
+                        skip_rec["divand_overshoot"] = diva_overshoot
+                step_records.append(skip_rec)
                 return
             upstream_reran = True
             mark_step_started_and_invalidate_downstream(step_id)
@@ -653,6 +706,15 @@ def main():
                 else:
                     print(f"[ERROR] 產物校驗失敗 ({step_id}): {exc}")
                 sys.exit(1)
+
+        if step_id == "divand":
+            diva_warnings, diva_overshoot = read_divand_diagnostics(output_dir)
+            if diva_warnings:
+                record["warnings"] = diva_warnings
+                record["divand_overshoot"] = diva_overshoot
+                if not quiet:
+                    for w in diva_warnings:
+                        print(f"[WARN] {w}")
 
         if track_state:
             pipeline_state["steps"][step_id] = {
@@ -739,11 +801,22 @@ def main():
         )
 
     total_dt = round(time.time() - total_t0, 2)
+    divand_state = pipeline_state.get("steps", {}).get("divand", {})
+    divand_checkpoint_valid = (
+        divand_state.get("status") == "ok"
+        and divand_state.get("config_hash") == cfg_hash
+    )
+    if "divand" in selected_stages or divand_checkpoint_valid:
+        summary_warnings, divand_overshoot = read_divand_diagnostics(output_dir)
+    else:
+        summary_warnings, divand_overshoot = [], {}
     if args.json_summary:
         print(json.dumps({
             "status": "ok",
             "output_dir": str(output_dir),
             "total_duration_sec": total_dt,
+            "warnings": summary_warnings,
+            "divand_overshoot": divand_overshoot,
             "steps": step_records,
         }, ensure_ascii=False))
     elif not quiet:

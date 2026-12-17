@@ -29,6 +29,10 @@
   "combined_ncol": 3,
   "plot_title": "",
   "show_par_1percent": true,
+  "station_envelope_mask": false,
+  "depth_tick_by": 25,
+  "station_label_color": "#b91c1c",
+  "x_decimals": 2,
   "custom_bm": {
     "temperature": [28.0, 14.0, 1.0, 0.25],
     "salinity": [35.0, 33.5, 0.2, 0.05],

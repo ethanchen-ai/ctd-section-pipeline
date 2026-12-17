@@ -57,21 +57,21 @@ Rscript "SKILL_DIR/scripts/download_bathymetry.R" --config "<work_dir>/job_confi
 Rscript "SKILL_DIR/scripts/process_ctd_cnv.R" --config "<work_dir>/job_config.json"
 ```
 - Reads `.cnv` directly or generates `DatCnv.psa` and invokes `DatCnvW.exe` for `.hex` files.
-- Outputs `ctd_1m_profiles.csv`, `station_summary.csv`, and `param_ranges.json`.
+- Outputs `ctd_1m_profiles.csv`, `station_summary.csv`, and `param_ranges.json` (tightly snapped `recommended_bm` bounds around `[obs_min, obs_max]`, overridable via `custom_bm`).
 
 ### 2. Julia `DIVAnd` 2D Variational Interpolation
 ```powershell
 Rscript "SKILL_DIR/scripts/ensure_julia_divand.R"
 julia "SKILL_DIR/scripts/run_divand_section.jl" "<output_dir>"
 ```
-- Outputs background-centered interpolated grids `diva_int_<param>.csv` and CPME error matrices `diva_err_<param>.csv`.
+- Outputs background-centered interpolated grids `diva_int_<param>.csv`, CPME error matrices `diva_err_<param>.csv`, and `diva_diagnostics.json` (overshoot check comparing finite water cells against `[obs_min, obs_max]`; warnings surface in `run_pipeline.py --json-summary`).
 
 ### 3. ODV Section Plotting & Delivery
 ```powershell
 Rscript "SKILL_DIR/scripts/plot_ctd_section.R" --config "<work_dir>/job_config.json"
 ```
 - Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with GEBCO bathymetry masking, CPME masking, cast trajectory lines, and locale-safe `plotmath` degree symbols.
-- Optional config keys: `combined_ncol` (grid columns, default `min(3, n_panels)`), `plot_title` (overall combined title), `show_par_1percent` (default `true`; overlays a black dashed 1% surface PAR euphotic depth line on the PAR panel), and `bottle_points_csv` (validated for `X_Coord` and `Depth` columns).
+- Optional config keys: `combined_ncol` (grid columns, default `min(3, n_panels)`), `plot_title` (overall combined title), `show_par_1percent` (default `true`; overlays a black dashed 1% surface PAR euphotic depth line on the PAR panel), `bottle_points_csv` (validated for `X_Coord` and `Depth` columns), `station_envelope_mask` (default `false`; when `true`, masks grid cells deeper than the linearly interpolated per-station max observed depth plus `1 m`), `depth_tick_by` (adaptive default: `5`/`10` for `< 50 m`, `25` for `50-200 m`, `50` for `200-500 m`, and 1-2-5 multiples `100`/`200`/`500`+ aiming for ~5-10 ticks above `500 m`), `station_label_color` (default `"#b91c1c"`), and `x_decimals` (optional fixed X-axis decimal places, e.g. `2` for `lon`).
 - Summarize outputs using [`templates/report_template.md`](./templates/report_template.md) and display the generated images.
 
 ### 4. Optional Cruise Bottle-List Workbook Filling

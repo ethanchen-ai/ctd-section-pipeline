@@ -199,6 +199,86 @@ compute_par_1percent_curve <- function(profiles_csv, station_meta, max_plot_dept
   out_df %>% filter(Depth_1pct <= max_plot_depth)
 }
 
+compute_station_depth_envelope <- function(profiles_csv, station_meta, xgrid) {
+  st_ord <- station_meta %>% arrange(X_Coord)
+  st_max_depth <- if ("Max_Cast_Depth" %in% names(st_ord)) {
+    as.numeric(st_ord$Max_Cast_Depth)
+  } else {
+    rep(NA_real_, nrow(st_ord))
+  }
+
+  if (!is.null(profiles_csv) && nzchar(profiles_csv) && file.exists(profiles_csv) && "Station_Cast" %in% names(st_ord)) {
+    prof <- read.csv(profiles_csv, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM")
+    names(prof) <- sub("^\\ufeff", "", names(prof))
+    if (all(c("Station_Cast", "Depth") %in% names(prof))) {
+      prof_max <- prof %>%
+        filter(is.finite(Depth)) %>%
+        group_by(Station_Cast) %>%
+        summarise(obs_max_depth = max(as.numeric(Depth), na.rm = TRUE), .groups = "drop")
+      matched <- prof_max$obs_max_depth[match(st_ord$Station_Cast, prof_max$Station_Cast)]
+      has_obs <- is.finite(matched)
+      st_max_depth[has_obs] <- matched[has_obs]
+    }
+  }
+
+  valid <- is.finite(st_ord$X_Coord) & is.finite(st_max_depth)
+  st_x <- as.numeric(st_ord$X_Coord[valid])
+  st_d <- as.numeric(st_max_depth[valid])
+  if (length(st_x) == 0L) return(NULL)
+  if (length(unique(st_x)) < 2L) return(rep(max(st_d), length(xgrid)))
+  approx(st_x, st_d, xout = xgrid, rule = 2, ties = max)$y
+}
+
+compute_default_depth_tick_by <- function(max_plot_depth) {
+  if (!is.finite(max_plot_depth) || max_plot_depth <= 0) return(25)
+  if (max_plot_depth < 50) {
+    if (max_plot_depth <= 25) return(5)
+    return(10)
+  }
+  if (max_plot_depth <= 200) return(25)
+  if (max_plot_depth <= 500) return(50)
+  raw <- max_plot_depth / 6
+  mag <- 10^floor(log10(raw))
+  norm <- raw / mag
+  if (norm <= 1.5) return(1 * mag)
+  if (norm <= 3.5) return(2 * mag)
+  if (norm <= 7.5) return(5 * mag)
+  10 * mag
+}
+
+resolve_plot_options <- function(cfg, section_mode, max_plot_depth) {
+  station_envelope_mask <- isTRUE(cfg$station_envelope_mask)
+
+  default_tick_by <- compute_default_depth_tick_by(max_plot_depth)
+  depth_tick_by <- if (!is.null(cfg$depth_tick_by) && !is.na(cfg$depth_tick_by)) {
+    val <- suppressWarnings(as.numeric(cfg$depth_tick_by))
+    if (is.finite(val) && val > 0) val else default_tick_by
+  } else {
+    default_tick_by
+  }
+
+  station_label_color <- if (!is.null(cfg$station_label_color) && nzchar(trimws(as.character(cfg$station_label_color)))) {
+    trimws(as.character(cfg$station_label_color))
+  } else {
+    "#b91c1c"
+  }
+
+  x_decimals <- if (!is.null(cfg$x_decimals) && !is.na(cfg$x_decimals)) {
+    val <- suppressWarnings(as.integer(cfg$x_decimals))
+    if (!is.na(val) && val >= 0L) val else NULL
+  } else {
+    NULL
+  }
+
+  list(
+    station_envelope_mask = station_envelope_mask,
+    depth_tick_by = depth_tick_by,
+    depth_breaks = seq(0, max_plot_depth, by = depth_tick_by),
+    station_label_color = station_label_color,
+    x_decimals = x_decimals
+  )
+}
+
 run_plot_section <- function(config_path) {
   cfg <- fromJSON(config_path, simplifyVector = TRUE)
   out_dir <- cfg$output_dir
@@ -241,6 +321,29 @@ run_plot_section <- function(config_path) {
   nx <- length(xgrid)
   ny <- length(ygrid)
   max_plot_depth <- max(ygrid, na.rm = TRUE)
+  plot_opts <- resolve_plot_options(cfg, section_mode, max_plot_depth)
+
+  envelope_y <- NULL
+  if (isTRUE(plot_opts$station_envelope_mask)) {
+    envelope_y <- compute_station_depth_envelope(
+      file.path(out_dir, "ctd_1m_profiles.csv"),
+      station_meta,
+      xgrid
+    )
+    if (!is.null(envelope_y)) {
+      message(sprintf(
+        "[Plot] Station depth envelope mask enabled (range: %.1f-%.1f m)",
+        min(envelope_y, na.rm = TRUE),
+        max(envelope_y, na.rm = TRUE)
+      ))
+    }
+  }
+
+  x_labels_fn <- if (!is.null(plot_opts$x_decimals)) {
+    scales::label_number(accuracy = 10^(-plot_opts$x_decimals), big.mark = "")
+  } else {
+    ggplot2::waiver()
+  }
 
   bottom_path <- build_bottom_polygon(station_meta, x_axis_type, section_mode, max_plot_depth, bathy_tif, bathy_spar)
   get_bottom_topo <- approxfun(bottom_path$X_Coord, bottom_path$depth_smooth, rule = 2)
@@ -340,8 +443,11 @@ run_plot_section <- function(config_path) {
     grid_df$depth <- ygrid[grid_df$y_idx]
     grid_df$value <- as.vector(int_mat)
 
-    # 海床地形遮罩 (僅遮蔽真實海床岩石以下區域；海床上方未觀測水層保持自然圓形擴散，由 CPME 誤差控制)
+    # 海床地形遮罩 (僅遮蔽真實海床岩石以下區域；海床上方未觀測水層由站位觀測深度包絡線與 CPME 控制)
     grid_df$value[grid_df$depth > get_bottom_topo(grid_df$X_Coord)] <- NA
+    if (!is.null(envelope_y)) {
+      grid_df$value[grid_df$depth > (envelope_y[grid_df$x_idx] + 1.0)] <- NA
+    }
 
     # 限制極端值於色階範圍內
     grid_df$value <- pmin(pmax(grid_df$value, bm_val[2]), bm_val[1])
@@ -388,12 +494,12 @@ run_plot_section <- function(config_path) {
       geom_label(
         data = station_meta,
         aes(x = X_Coord, y = top_margin_y * 0.65, label = Label),
-        size = 5.0, fill = "white", colour = "black", alpha = 0.95,
+        size = 5.0, fontface = "bold", fill = "white", colour = plot_opts$station_label_color, alpha = 0.95,
         label.padding = unit(0.2, "lines"), inherit.aes = FALSE
       ) +
       labs(y = "Depth (m)", x = x_label, fill = lbl_cfg$legend, title = lbl_cfg$title) +
-      scale_x_continuous(limits = range(xgrid), expand = expansion(mult = c(0, 0))) +
-      scale_y_reverse(limits = c(max_plot_depth, top_margin_y), expand = expansion(mult = c(0, 0))) +
+      scale_x_continuous(limits = range(xgrid), labels = x_labels_fn, expand = expansion(mult = c(0, 0))) +
+      scale_y_reverse(limits = c(max_plot_depth, top_margin_y), breaks = plot_opts$depth_breaks, expand = expansion(mult = c(0, 0))) +
       theme_classic() +
       theme(
         plot.title = element_text(hjust = 0.5, size = 20, face = "bold"),

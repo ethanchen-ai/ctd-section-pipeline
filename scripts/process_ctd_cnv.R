@@ -544,6 +544,63 @@ resolve_or_convert_cnv <- function(cast_id, ctd_dir, out_dir, sbe_cli_dir = NULL
   return(normalizePath(out_cnv, winslash = "/"))
 }
 
+snap_tight_bounds <- function(v_min, v_max, step, lower_bound = -Inf, upper_bound = Inf) {
+  step <- as.numeric(step)
+  if (!is.finite(step) || step <= 0) step <- 1.0
+  lo <- floor(v_min / step + 1e-9) * step
+  hi <- ceiling(v_max / step - 1e-9) * step
+  lo <- max(lower_bound, lo)
+  hi <- min(upper_bound, hi)
+  if (hi <= lo) hi <- min(upper_bound, lo + step)
+  if (hi <= lo) lo <- max(lower_bound, hi - step)
+  c(round(hi, 6), round(lo, 6))
+}
+
+compute_recommended_bm <- function(param_name, v_min, v_max) {
+  p_low <- tolower(param_name)
+  if (grepl("transmission|cstar", p_low)) {
+    v_min_clamp <- max(0, v_min)
+    v_max_clamp <- min(v_max, 100)
+    bounds <- snap_tight_bounds(v_min_clamp, v_max_clamp, step = 1.0, lower_bound = 0.0, upper_bound = 100.0)
+    return(c(bounds[1], bounds[2], 5.0, 1.0))
+  }
+  if (grepl("par", p_low)) {
+    v_min_clamp <- max(0, v_min)
+    p_breaks <- pretty(c(v_min_clamp, v_max), n = 10)
+    major_bin <- min(20.0, round((p_breaks[2] - p_breaks[1]) / 2, 1))
+    if (!is.finite(major_bin) || major_bin < 5) major_bin <- 10.0
+    minor_bin <- major_bin / 4
+    bounds <- snap_tight_bounds(0.0, max(v_max, 0.0), step = minor_bin, lower_bound = 0.0)
+    return(c(bounds[1], 0.0, major_bin, minor_bin))
+  }
+  if (grepl("fluo", p_low)) {
+    bounds <- snap_tight_bounds(0.0, max(v_max, 0.0), step = 0.05, lower_bound = 0.0)
+    return(c(bounds[1], 0.0, 0.5, 0.1))
+  }
+  if (grepl("temp", p_low)) {
+    bounds <- snap_tight_bounds(v_min, v_max, step = 0.25)
+    return(c(bounds[1], bounds[2], 1.0, 0.25))
+  }
+  if (grepl("sal", p_low)) {
+    bounds <- snap_tight_bounds(v_min, v_max, step = 0.05)
+    return(c(bounds[1], bounds[2], 0.2, 0.05))
+  }
+  if (grepl("oxy", p_low)) {
+    bounds <- snap_tight_bounds(max(0, v_min), max(0, v_max), step = 0.05, lower_bound = 0.0)
+    return(c(bounds[1], bounds[2], 0.5, 0.1))
+  }
+  if (grepl("sigma|dens", p_low)) {
+    bounds <- snap_tight_bounds(v_min, v_max, step = 0.05)
+    return(c(bounds[1], bounds[2], 0.5, 0.1))
+  }
+  p_breaks <- pretty(c(v_min, v_max), n = 10)
+  major_bin <- round(p_breaks[2] - p_breaks[1], 4)
+  minor_bin <- round(major_bin / 4, 5)
+  step <- if (is.finite(minor_bin) && minor_bin > 0) minor_bin else 1.0
+  bounds <- snap_tight_bounds(v_min, v_max, step = step)
+  c(bounds[1], bounds[2], major_bin, minor_bin)
+}
+
 # 主處理流程
 run_process_config <- function(config_path) {
   cfg <- fromJSON(config_path, simplifyVector = TRUE)
@@ -797,61 +854,7 @@ run_process_config <- function(config_path) {
     if (length(vals) > 0) {
       v_min <- min(vals)
       v_max <- max(vals)
-      p_low <- tolower(p)
-
-      if (grepl("transmission|cstar", p_low)) {
-        v_min_clamp <- max(0, v_min)
-        v_max_clamp <- min(v_max, 100)
-        p_breaks <- pretty(c(v_min_clamp, v_max_clamp), n = 10)
-        p_breaks <- p_breaks[p_breaks >= 0 & p_breaks <= 100]
-        if (length(p_breaks) < 2) p_breaks <- c(max(0, floor(v_min_clamp)), 100)
-        major_bin <- 5.0
-        minor_bin <- 1.0
-        rec_bm <- c(100.0, max(0.0, min(p_breaks)), major_bin, minor_bin)
-      } else if (grepl("par", p_low)) {
-        v_min_clamp <- max(0, v_min)
-        p_breaks <- pretty(c(v_min_clamp, v_max), n = 10)
-        major_bin <- min(20.0, round((p_breaks[2] - p_breaks[1]) / 2, 1))
-        if (major_bin < 5) major_bin <- 10.0
-        minor_bin <- major_bin / 4
-        rec_bm <- c(max(p_breaks), 0.0, major_bin, minor_bin)
-      } else if (grepl("fluo", p_low)) {
-        v_min_clamp <- max(0, v_min)
-        p_breaks <- pretty(c(v_min_clamp, v_max), n = 10)
-        major_bin <- 0.5
-        minor_bin <- 0.1
-        rec_bm <- c(max(p_breaks), 0.0, major_bin, minor_bin)
-      } else if (grepl("temp", p_low)) {
-        p_breaks <- pretty(c(v_min, v_max), n = 10)
-        major_bin <- 1.0
-        minor_bin <- 0.25
-        rec_bm <- c(max(p_breaks), min(p_breaks), major_bin, minor_bin)
-      } else if (grepl("sal", p_low)) {
-        p_breaks <- pretty(c(v_min, v_max), n = 10)
-        major_bin <- 0.2
-        minor_bin <- 0.05
-        rec_bm <- c(max(p_breaks), min(p_breaks), major_bin, minor_bin)
-      } else if (grepl("oxy", p_low)) {
-        v_min_clamp <- max(0, v_min)
-        p_breaks <- pretty(c(v_min_clamp, v_max), n = 10)
-        p_breaks <- p_breaks[p_breaks >= 0]
-        if (length(p_breaks) < 2) p_breaks <- c(max(0, floor(v_min_clamp * 2) / 2), ceiling(v_max * 2) / 2)
-        major_bin <- 0.5
-        minor_bin <- 0.1
-        rec_bm <- c(max(p_breaks), max(0.0, min(p_breaks)), major_bin, minor_bin)
-      } else if (grepl("sigma|dens", p_low)) {
-        # 密度: 主間距 0.5，次間距 0.1
-        p_breaks <- pretty(c(v_min, v_max), n = 10)
-        major_bin <- 0.5
-        minor_bin <- 0.1
-        rec_bm <- c(max(p_breaks), min(p_breaks), major_bin, minor_bin)
-      } else {
-        p_breaks <- pretty(c(v_min, v_max), n = 10)
-        major_bin <- round(p_breaks[2] - p_breaks[1], 4)
-        minor_bin <- round(major_bin / 4, 5)
-        rec_bm <- c(max(p_breaks), min(p_breaks), major_bin, minor_bin)
-      }
-
+      rec_bm <- compute_recommended_bm(p, v_min, v_max)
       param_ranges[[p]] <- list(
         obs_min = round(v_min, 4),
         obs_max = round(v_max, 4),

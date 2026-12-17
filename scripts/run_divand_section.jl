@@ -5,6 +5,71 @@ using Pkg
 using DIVAnd
 using DelimitedFiles
 
+struct ParamDiagnostics
+    obs_min::Float64
+    obs_max::Float64
+    fi_min::Float64
+    fi_max::Float64
+    below_obs_count::Int
+    above_obs_count::Int
+    overshoot_detected::Bool
+end
+
+function _json_escape(s::AbstractString)
+    io = IOBuffer()
+    write(io, '"')
+    for c in s
+        if c == '"'
+            write(io, "\\\"")
+        elseif c == '\\'
+            write(io, "\\\\")
+        elseif c == '\n'
+            write(io, "\\n")
+        elseif c == '\r'
+            write(io, "\\r")
+        elseif c == '\t'
+            write(io, "\\t")
+        elseif UInt32(c) < 0x20
+            write(io, "\\u", lpad(string(UInt32(c), base=16), 4, '0'))
+        else
+            write(io, c)
+        end
+    end
+    write(io, '"')
+    return String(take!(io))
+end
+
+_json_num(x::Real) = isfinite(x) ? string(Float64(x)) : "null"
+
+function write_diagnostics_json(out_dir::AbstractString, entries::Vector{Pair{String, ParamDiagnostics}}, tol::Float64)
+    overshoot_params = [k for (k, v) in entries if v.overshoot_detected]
+    io = IOBuffer()
+    println(io, "{")
+    println(io, "  \"tolerance\": ", _json_num(tol), ",")
+    println(io, "  \"any_overshoot\": ", isempty(overshoot_params) ? "false" : "true", ",")
+    println(io, "  \"overshoot_params\": [", join([_json_escape(p) for p in overshoot_params], ", "), "],")
+    println(io, "  \"parameters\": {")
+    for (idx, (p_name, st)) in enumerate(entries)
+        comma = idx < length(entries) ? "," : ""
+        println(io, "    ", _json_escape(p_name), ": {")
+        println(io, "      \"obs_min\": ", _json_num(st.obs_min), ",")
+        println(io, "      \"obs_max\": ", _json_num(st.obs_max), ",")
+        println(io, "      \"fi_min\": ", _json_num(st.fi_min), ",")
+        println(io, "      \"fi_max\": ", _json_num(st.fi_max), ",")
+        println(io, "      \"below_obs_count\": ", st.below_obs_count, ",")
+        println(io, "      \"above_obs_count\": ", st.above_obs_count, ",")
+        println(io, "      \"overshoot_detected\": ", st.overshoot_detected ? "true" : "false")
+        println(io, "    }", comma)
+    end
+    println(io, "  }")
+    println(io, "}")
+    diag_tmp = joinpath(out_dir, ".diva_diagnostics.json.tmp")
+    open(diag_tmp, "w") do f
+        write(f, String(take!(io)))
+    end
+    mv(diag_tmp, joinpath(out_dir, "diva_diagnostics.json"); force=true)
+end
+
 function main()
     if length(ARGS) < 1
         error("Usage: julia run_divand_section.jl <output_dir> [len_x_ratio] [len_y_m] [epsilon2]")
@@ -75,6 +140,8 @@ function main()
 
     xobs_all = data_mat[:, 1]
     yobs_all = data_mat[:, 2]
+    overshoot_tol = 1e-6
+    diag_entries = Pair{String, ParamDiagnostics}[]
 
     for c_idx in 3:n_cols
         param_name = col_names[c_idx]
@@ -107,6 +174,27 @@ function main()
         fi = fi_anom .+ v_mean
         erri = DIVAnd_cpme(mask, (pm1, pm2), (xi_grid, yi_grid), (xobs, yobs), v_anom, (len_x, len_y), cur_eps2)
 
+        obs_min = minimum(vobs)
+        obs_max = maximum(vobs)
+        valid_fi = fi[mask .& isfinite.(fi)]
+        fi_min = isempty(valid_fi) ? NaN : minimum(valid_fi)
+        fi_max = isempty(valid_fi) ? NaN : maximum(valid_fi)
+        below_obs_count = count(v -> v < obs_min - overshoot_tol, valid_fi)
+        above_obs_count = count(v -> v > obs_max + overshoot_tol, valid_fi)
+        overshoot_detected = (below_obs_count > 0) || (above_obs_count > 0)
+
+        push!(diag_entries, param_name => ParamDiagnostics(
+            obs_min, obs_max, fi_min, fi_max, below_obs_count, above_obs_count, overshoot_detected
+        ))
+        if overshoot_detected
+            println(
+                "[DIVAnd] WARNING: overshoot detected for ", param_name,
+                " (obs=[", round(obs_min, digits=4), ", ", round(obs_max, digits=4), "], ",
+                "fi=[", round(fi_min, digits=4), ", ", round(fi_max, digits=4), "], ",
+                "below=", below_obs_count, ", above=", above_obs_count, ")"
+            )
+        end
+
         int_tmp = joinpath(out_dir, ".diva_int_$(param_name).csv.tmp")
         err_tmp = joinpath(out_dir, ".diva_err_$(param_name).csv.tmp")
         writedlm(int_tmp, fi, ',')
@@ -115,6 +203,7 @@ function main()
         mv(err_tmp, joinpath(out_dir, "diva_err_$(param_name).csv"); force=true)
     end
 
+    write_diagnostics_json(out_dir, diag_entries, overshoot_tol)
     println("[DIVAnd] 所有參數變分內插與 CPME 誤差矩陣計算完成！")
 end
 
