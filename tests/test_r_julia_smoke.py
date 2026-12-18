@@ -306,6 +306,48 @@ cat("BATHY_OK\\n")
         self.assertGreater(t_diag["below_obs_count"] + t_diag["above_obs_count"], 0)
         self.assertIn("[DIVAnd] WARNING: overshoot", res.stdout)
 
+    def test_run_divand_log_transform_for_par_avoids_negative_values(self):
+        julia_bin = _resolve_binary("julia", "JULIA_BIN")
+        if not julia_bin:
+            self.skipTest("Julia executable not found (set JULIA_BIN or add julia to PATH)")
+
+        xgrid, ygrid, mask = _write_synthetic_section_inputs(self.out_dir, nx=24, ny=20)
+        par_rows = []
+        for x in (121.1, 121.4, 121.8, 122.1):
+            for depth in range(5, 85, 5):
+                par_val = 500.0 * math.exp(-0.12 * depth)
+                par_rows.append((x, depth, par_val))
+        with (self.out_dir / "diva_obs.csv").open("w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["X_Coord", "Depth", "par"])
+            w.writerows(par_rows)
+
+        res = subprocess.run(
+            [julia_bin, str(SCRIPTS_DIR / "run_divand_section.jl"), str(self.out_dir)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=180,
+        )
+        self.assertEqual(res.returncode, 0, msg=f"Julia DIVAnd failed:\n{res.stdout}\n{res.stderr}")
+
+        diag = json.loads((self.out_dir / "diva_diagnostics.json").read_text(encoding="utf-8"))
+        self.assertFalse(diag["any_physical_violation"])
+        p_diag = diag["parameters"]["par"]
+        self.assertEqual(p_diag["transform"], "log")
+        self.assertFalse(p_diag["physical_violation"])
+        self.assertGreaterEqual(p_diag["fi_min"], 0.0)
+
+        int_mat = _read_numeric_matrix(self.out_dir / "diva_int_par.csv")
+        water_vals = [
+            int_mat[i][j]
+            for i in range(len(xgrid))
+            for j in range(len(ygrid))
+            if mask[i][j] == 1
+        ]
+        self.assertTrue(all(v >= 0.0 for v in water_vals), f"negative PAR values found: {min(water_vals)}")
+
     def test_tight_param_ranges_envelope_mask_and_plot_parity(self):
         rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
         if not rscript_bin:

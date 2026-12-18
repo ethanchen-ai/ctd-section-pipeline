@@ -1,0 +1,6 @@
+Station,Cast,Station_Cast,Date,Latitude,Longitude,Bottom_Depth,Target_Depth,Start_Time,End_Time,Work_Type,Notes
+N1,1,N1-1,2025-07-01,26.0000,121.0000,90,80,0800,0815,BCR,ECS Inner Shelf
+N2,1,N2-1,2025-07-01,25.7500,121.5000,110,100,1030,1050,BCR,ECS Outer Shelf
+N3,1,N3-1,2025-07-01,25.5000,122.0000,270,250,1300,1325,BCR,Shelf Break / Slope
+N4,1,N4-1,2025-07-01,25.2500,122.5000,1100,1050,1600,1650,BCR,Kuroshio Western Flank
+N5,1,N5-1,2025-07-01,25.0000,123.0000,1650,1600,1930,2040,BCR,Kuroshio Core

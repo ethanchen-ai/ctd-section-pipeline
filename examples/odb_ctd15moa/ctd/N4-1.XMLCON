@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SBE_InstrumentConfiguration SB_ConfigCTD_FileVersion="7.26.7.129" >
+  <Instrument Type="8" >
+    <Name>SBE 911plus/917plus CTD</Name>
+    <FrequencyChannelsSuppressed>2</FrequencyChannelsSuppressed>
+    <VoltageWordsSuppressed>4</VoltageWordsSuppressed>
+    <ComputerInterface>0</ComputerInterface>
+    <DeckUnitVersion>0</DeckUnitVersion>
+    <ScansToAverage>1</ScansToAverage>
+    <SurfaceParVoltageAdded>0</SurfaceParVoltageAdded>
+    <ScanTimeAdded>0</ScanTimeAdded>
+    <NmeaPositionDataAdded>1</NmeaPositionDataAdded>
+    <NmeaDepthDataAdded>0</NmeaDepthDataAdded>
+    <NmeaTimeAdded>0</NmeaTimeAdded>
+    <NmeaDeviceConnectedToPC>0</NmeaDeviceConnectedToPC>
+    <SensorArray Size="3" >
+      <Sensor index="0" SensorID="55" >
+        <TemperatureSensor SensorID="55" >
+          <SerialNumber>9001</SerialNumber>
+          <CalibrationDate>01-Jan-2025</CalibrationDate>
+          <UseG_J>1</UseG_J>
+          <A>0.00000000e+000</A>
+          <B>0.00000000e+000</B>
+          <C>0.00000000e+000</C>
+          <D>0.00000000e+000</D>
+          <F0_Old>0.000</F0_Old>
+          <G>4.35000000e-03</G>
+          <H>6.30000000e-04</H>
+          <I>2.00000000e-05</I>
+          <J>1.50000000e-06</J>
+          <F0>1000.000</F0>
+          <Slope>1.00000000</Slope>
+          <Offset>0.0000</Offset>
+        </TemperatureSensor>
+      </Sensor>
+      <Sensor index="1" SensorID="3" >
+        <ConductivitySensor SensorID="3" >
+          <SerialNumber>9002</SerialNumber>
+          <CalibrationDate>01-Jan-2025</CalibrationDate>
+          <UseG_J>1</UseG_J>
+          <SeriesR>0.0000</SeriesR>
+          <CellConst>2000.0000</CellConst>
+          <ConductivityType>0</ConductivityType>
+          <Coefficients equation="0" >
+            <A>0.00000000e+000</A>
+            <B>0.00000000e+000</B>
+            <C>0.00000000e+000</C>
+            <D>0.00000000e+000</D>
+            <M>0.0</M>
+            <CPcor>-9.57000000e-08</CPcor>
+          </Coefficients>
+          <Coefficients equation="1" >
+            <G>-1.00000000e+01</G>
+            <H>1.00000000e+00</H>
+            <I>0.00000000e+000</I>
+            <J>0.00000000e+000</J>
+            <CPcor>-9.57000000e-08</CPcor>
+            <CTcor>3.25000000e-06</CTcor>
+            <WBOTC>0.00000000e+000</WBOTC>
+          </Coefficients>
+          <Slope>1.00000000</Slope>
+          <Offset>0.0000</Offset>
+        </ConductivitySensor>
+      </Sensor>
+      <Sensor index="2" SensorID="45" >
+        <PressureSensor SensorID="45" >
+          <SerialNumber>9003</SerialNumber>
+          <CalibrationDate>01-Jan-2025</CalibrationDate>
+          <C1>4.000000e+04</C1>
+          <C2>0.00000000e+000</C2>
+          <C3>0.00000000e+000</C3>
+          <D1>0.00000000e+000</D1>
+          <D2>0.00000000e+000</D2>
+          <T1>3.000000e+01</T1>
+          <T2>0.00000000e+000</T2>
+          <T3>0.00000000e+000</T3>
+          <T4>0.00000000e+000</T4>
+          <Slope>1.00000000</Slope>
+          <Offset>0.0000</Offset>
+          <T5>0.00000000e+000</T5>
+          <AD590M>1.28000000e-002</AD590M>
+          <AD590B>-8.50000000e+000</AD590B>
+        </PressureSensor>
+      </Sensor>
+    </SensorArray>
+  </Instrument>
+</SBE_InstrumentConfiguration>

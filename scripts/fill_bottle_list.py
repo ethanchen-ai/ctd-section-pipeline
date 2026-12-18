@@ -213,6 +213,7 @@ def fill_bottle_workbook(
     par1_mode: str = "round",
     day_hours: str = "6-18",
     fill_layer: bool = False,
+    allow_partial: bool = False,
     export_bottle_points: Path | None = None,
     bottle_points_casts: list[str] | None = None,
     bottle_points_axis: str = "lon",
@@ -252,11 +253,15 @@ def fill_bottle_workbook(
         bottles_by_cast.setdefault(cid, []).append((row_idx, float(d_raw)))
 
     missing_meta = sorted(set(bottles_by_cast) - set(meta))
-    if missing_meta:
-        raise KeyError(f"Casts in template missing from CR metadata CSV: {missing_meta}")
     missing_prof = sorted(set(bottles_by_cast) - set(profiles))
-    if missing_prof:
-        raise KeyError(f"Casts in template missing from CTD profiles CSV: {missing_prof}")
+    missing_casts = sorted(set(missing_meta) | set(missing_prof))
+    matched_casts = sorted(cid for cid in bottles_by_cast if cid in meta and cid in profiles)
+
+    if not allow_partial:
+        if missing_meta:
+            raise KeyError(f"Casts in template missing from CR metadata CSV: {missing_meta}")
+        if missing_prof:
+            raise KeyError(f"Casts in template missing from CTD profiles CSV: {missing_prof}")
 
     target_cols = {
         "date": _find_col(col_map, "Date"),
@@ -289,8 +294,12 @@ def fill_bottle_workbook(
     filter_casts = {normalize_cast_id(c) for c in bottle_points_casts} if bottle_points_casts else None
     exported_points: list[dict] = []
     filled_rows = 0
+    skipped_rows = 0
 
     for cid, row_items in bottles_by_cast.items():
+        if cid not in meta or cid not in profiles:
+            skipped_rows += len(row_items)
+            continue
         m = meta[cid]
         z, p_cols = profiles[cid]
 
@@ -392,7 +401,12 @@ def fill_bottle_workbook(
         "status": "ok",
         "output": str(output_path),
         "rows_filled": filled_rows,
-        "casts": len(bottles_by_cast),
+        "filled_rows": filled_rows,
+        "skipped_rows": skipped_rows,
+        "casts": len(matched_casts),
+        "matched_casts": matched_casts,
+        "missing_casts": missing_casts,
+        "allow_partial": allow_partial,
         "time_field": time_field,
         "tz_offset": tz_offset,
         "mld_method": mld_method,
@@ -447,6 +461,12 @@ def main() -> None:
         help="Auto-fill Layer column (default: False, leaves Layer blank)",
     )
     parser.add_argument(
+        "--allow-partial",
+        action="store_true",
+        default=False,
+        help="Fill only casts present in both CR metadata and CTD profiles, leaving missing casts blank",
+    )
+    parser.add_argument(
         "--export-bottle-points",
         default=None,
         help="Optional CSV path to export X_Coord,Depth bottle points for plot_ctd_section.R",
@@ -480,6 +500,7 @@ def main() -> None:
         par1_mode=args.par1_mode,
         day_hours=args.day_hours,
         fill_layer=args.fill_layer,
+        allow_partial=args.allow_partial,
         export_bottle_points=Path(args.export_bottle_points) if args.export_bottle_points else None,
         bottle_points_casts=bp_casts,
         bottle_points_axis=args.bottle_points_axis,
