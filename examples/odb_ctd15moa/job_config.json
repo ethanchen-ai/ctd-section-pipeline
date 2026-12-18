@@ -23,6 +23,7 @@
   "cpme_limit": 0.55,
   "combined_ncol": 3,
   "plot_title": "Northern Taiwan Shelf to Kuroshio (ODB ctd15moa Summer Climatology)",
+  "ts_plot_title": "The Southern East China Sea T-S Diagram",
   "station_envelope_mask": false,
   "enable_ts_diagram": true,
   "ts_water_masses": "ne_taiwan_kuroshio",

@@ -64,6 +64,10 @@ build_upstream_envelopes <- function(ref_path) {
   if (is.null(sid_col)) sid_col <- find_col_ci(ref_raw, "profile_id")
   dep_col <- find_col_ci(ref_raw, "depth")
   if (is.null(dep_col)) dep_col <- find_col_ci(ref_raw, "pressure")
+  lon_col <- find_col_ci(ref_raw, "lon")
+  if (is.null(lon_col)) lon_col <- find_col_ci(ref_raw, "longitude")
+  lat_col <- find_col_ci(ref_raw, "lat")
+  if (is.null(lat_col)) lat_col <- find_col_ci(ref_raw, "latitude")
   temp_col <- find_col_ci(ref_raw, "temperature")
   sal_col <- find_col_ci(ref_raw, "salinity")
 
@@ -76,6 +80,8 @@ build_upstream_envelopes <- function(ref_path) {
     transmute(
       water_mass = if (!is.null(wm_col)) as.character(.data[[wm_col]]) else "Kuroshio",
       station_id = as.character(.data[[sid_col]]),
+      lon = if (!is.null(lon_col)) as.numeric(.data[[lon_col]]) else NA_real_,
+      lat = if (!is.null(lat_col)) as.numeric(.data[[lat_col]]) else NA_real_,
       depth = as.numeric(.data[[dep_col]]),
       temperature = as.numeric(.data[[temp_col]]),
       salinity = as.numeric(.data[[sal_col]])
@@ -169,10 +175,15 @@ build_upstream_envelopes <- function(ref_path) {
   }
 
   if (length(stats_list) == 0) return(NULL)
+  ref_pts <- ref_df %>%
+    filter(is.finite(lon), is.finite(lat)) %>%
+    distinct(water_mass, station_id, lon, lat)
+
   list(
     stats = bind_rows(stats_list),
     ts_polygons = bind_rows(ts_poly_list),
-    sp_polygons = bind_rows(sp_poly_list)
+    sp_polygons = bind_rows(sp_poly_list),
+    points = ref_pts
   )
 }
 
@@ -364,6 +375,9 @@ run_plot_ts_diagram <- function(config_path) {
         upstream_env$stats <- upstream_env$stats %>% filter(!water_mass %in% c("CDW", "CCW_CDW"))
         upstream_env$ts_polygons <- upstream_env$ts_polygons %>% filter(!water_mass %in% c("CDW", "CCW_CDW"))
         upstream_env$sp_polygons <- upstream_env$sp_polygons %>% filter(!water_mass %in% c("CDW", "CCW_CDW"))
+        if (!is.null(upstream_env$points)) {
+          upstream_env$points <- upstream_env$points %>% filter(!water_mass %in% c("CDW", "CCW_CDW"))
+        }
       }
       if (nrow(upstream_env$stats) > 0) {
         env_metrics <- compute_multi_wm_metrics(df, upstream_env$stats)
@@ -603,11 +617,76 @@ run_plot_ts_diagram <- function(config_path) {
     ) +
     guides(colour = guide_legend(ncol = 1))
 
-  # Title, subtitle, and concise publication caption
-  plot_title <- if (!is.null(cfg$plot_title) && nzchar(trimws(cfg$plot_title))) {
+  # Build compact inset location map for lower-left of Panel A
+  p_inset <- NULL
+  if (requireNamespace("sf", quietly = TRUE) && requireNamespace("rnaturalearth", quietly = TRUE)) {
+    stn_coords <- NULL
+    sum_path <- file.path(out_dir, "station_summary.csv")
+    if (file.exists(sum_path)) {
+      sum_df <- tryCatch(read.csv(sum_path, stringsAsFactors = FALSE, fileEncoding = "UTF-8-BOM"), error = function(e) NULL)
+      if (!is.null(sum_df) && all(c("Station_Cast", "Longitude", "Latitude") %in% names(sum_df))) {
+        stn_coords <- sum_df %>%
+          transmute(Station_Cast = as.character(Station_Cast), lon = as.numeric(Longitude), lat = as.numeric(Latitude)) %>%
+          filter(is.finite(lon), is.finite(lat))
+      }
+    }
+    if (is.null(stn_coords) || nrow(stn_coords) == 0) {
+      lon_c <- find_col_ci(raw_df, "Longitude")
+      lat_c <- find_col_ci(raw_df, "Latitude")
+      if (!is.null(lon_c) && !is.null(lat_c)) {
+        stn_coords <- raw_df %>%
+          transmute(Station_Cast = as.character(.data[[cast_col]]), lon = as.numeric(.data[[lon_c]]), lat = as.numeric(.data[[lat_c]])) %>%
+          filter(is.finite(lon), is.finite(lat)) %>%
+          distinct(Station_Cast, lon, lat)
+      }
+    }
+    if (!is.null(stn_coords) && nrow(stn_coords) > 0) {
+      world_sf <- tryCatch(rnaturalearth::ne_countries(scale = "medium", returnclass = "sf"), error = function(e) NULL)
+      if (!is.null(world_sf)) {
+        up_pts_map <- if (!is.null(upstream_env) && !is.null(upstream_env$points) && nrow(upstream_env$points) > 0) {
+          upstream_env$points
+        } else {
+          NULL
+        }
+        all_lon <- c(stn_coords$lon, if (!is.null(up_pts_map)) up_pts_map$lon else numeric(0))
+        all_lat <- c(stn_coords$lat, if (!is.null(up_pts_map)) up_pts_map$lat else numeric(0))
+        map_xlim <- c(min(all_lon) - 0.6, max(all_lon) + 0.6)
+        map_ylim <- c(min(all_lat) - 0.5, max(all_lat) + 0.5)
+
+        p_inset <- ggplot() +
+          geom_sf(data = world_sf, fill = "#cbd5e1", colour = "#64748b", linewidth = 0.25)
+        if (!is.null(up_pts_map)) {
+          p_inset <- p_inset +
+            geom_point(data = up_pts_map, aes(x = lon, y = lat, colour = water_mass), size = 1.4, show.legend = FALSE) +
+            scale_colour_manual(values = wm_palette)
+        }
+        p_inset <- p_inset +
+          geom_path(data = stn_coords %>% arrange(lon), aes(x = lon, y = lat), colour = "#0f172a", linewidth = 0.45) +
+          geom_point(data = stn_coords, aes(x = lon, y = lat), shape = 23, size = 1.6, fill = "#fbbf24", colour = "#0f172a", stroke = 0.45) +
+          coord_sf(xlim = map_xlim, ylim = map_ylim, expand = FALSE) +
+          scale_x_continuous(breaks = scales::pretty_breaks(n = 3)) +
+          scale_y_continuous(breaks = scales::pretty_breaks(n = 4)) +
+          theme_bw(base_size = 7.5) +
+          theme(
+            axis.title = element_blank(),
+            axis.text = element_text(size = 6.5, colour = "grey25"),
+            axis.ticks = element_line(linewidth = 0.25),
+            panel.background = element_rect(fill = "#f8fafc"),
+            panel.grid = element_line(colour = "grey90", linewidth = 0.2),
+            plot.background = element_rect(fill = alpha("white", 0.92), colour = "grey55", linewidth = 0.35),
+            plot.margin = margin(2, 3, 2, 2)
+          )
+      }
+    }
+  }
+
+  # Title, subtitle
+  plot_title <- if (!is.null(cfg$ts_plot_title) && nzchar(trimws(cfg$ts_plot_title))) {
+    trimws(cfg$ts_plot_title)
+  } else if (!is.null(cfg$plot_title) && nzchar(trimws(cfg$plot_title))) {
     paste0(trimws(cfg$plot_title), " — T-S & Spiciness")
   } else {
-    "Temperature-Salinity (T-S) & Isopycnal Spiciness Diagram"
+    "The Southern East China Sea T-S Diagram"
   }
 
   cfg_blob <- paste(c(cfg$ctd_dir, cfg$cr_table_csv, cfg$plot_title, config_path), collapse = " ")
@@ -637,9 +716,15 @@ run_plot_ts_diagram <- function(config_path) {
     message("[T-S] Upstream Env. Hit Summary -> ", paste(metric_lines, collapse = " | "))
   }
 
+  p_ts_final <- if (!is.null(p_inset)) {
+    p_ts + patchwork::inset_element(p_inset, left = 0.015, bottom = 0.015, right = 0.41, top = 0.43, align_to = "panel")
+  } else {
+    p_ts
+  }
+
   out_file <- file.path(out_dir, "ts_diagram.png")
   if (enable_spiciness_panel) {
-    combined <- patchwork::wrap_plots(p_ts, p_sp, ncol = 2, widths = c(1.15, 1.0)) +
+    combined <- patchwork::wrap_plots(p_ts_final, p_sp, ncol = 2, widths = c(1.15, 1.0)) +
       patchwork::plot_annotation(
         title = plot_title,
         subtitle = subtitle_txt,
@@ -650,7 +735,7 @@ run_plot_ts_diagram <- function(config_path) {
       )
     ggsave(filename = out_file, plot = combined, width = 14, height = 6.6, dpi = 300)
   } else {
-    p_single <- p_ts +
+    p_single <- p_ts_final +
       labs(title = plot_title, subtitle = subtitle_txt) +
       theme(
         plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
