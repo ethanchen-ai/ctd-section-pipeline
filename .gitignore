@@ -31,3 +31,9 @@ skill_test/
 .DS_Store
 Thumbs.db
 
+# Public ODB demo dataset assets
+!examples/odb_ctd15moa/ctd/*.hex
+!examples/odb_ctd15moa/ctd/*.XMLCON
+!examples/odb_ctd15moa/preview_section.png
+
+

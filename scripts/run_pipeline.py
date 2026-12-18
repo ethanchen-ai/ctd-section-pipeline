@@ -20,8 +20,11 @@ import os
 import sys
 import time
 import json
+import csv
 import hashlib
 import argparse
+import math
+import re
 import shutil
 import subprocess
 from collections import deque
@@ -366,7 +369,7 @@ def compute_config_hash(cfg: dict) -> str:
     """計算影響管線輸出的完整設定與輸入檔內容指紋，供檢查點失效判斷"""
     payload: dict = {k: v for k, v in cfg.items() if k != "_derived_bathy_tif"}
     search_bases = [Path(cfg[b]).resolve() for b in ("data_dir", "output_dir") if cfg.get(b)]
-    for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif", "bottle_points_csv"):
+    for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif", "bottle_points_csv", "bottle_list_xlsx"):
         p_val = cfg.get(path_key)
         if not p_val:
             continue
@@ -446,7 +449,14 @@ def read_divand_diagnostics(output_dir: Path) -> tuple[list[str], dict[str, dict
     warnings: list[str] = []
     overshoot: dict[str, dict] = {}
     for param, info in params_map.items():
-        if not isinstance(info, dict) or not info.get("overshoot_detected"):
+        if not isinstance(info, dict):
+            continue
+        is_phys = bool(info.get("physical_violation", False))
+        is_over = bool(info.get("overshoot_detected", False))
+        severity = info.get("severity") or (
+            "physical_violation" if is_phys else ("mild_overshoot" if is_over else "ok")
+        )
+        if not is_over and severity == "ok":
             continue
         entry = {
             "obs_min": info.get("obs_min"),
@@ -455,15 +465,157 @@ def read_divand_diagnostics(output_dir: Path) -> tuple[list[str], dict[str, dict
             "fi_max": info.get("fi_max"),
             "below_obs_count": int(info.get("below_obs_count") or 0),
             "above_obs_count": int(info.get("above_obs_count") or 0),
+            "physical_violation": is_phys,
+            "severity": severity,
+            "transform": info.get("transform", "linear"),
         }
         overshoot[param] = entry
         warnings.append(
-            f"DIVAnd overshoot on {param}: "
+            f"DIVAnd {severity} on {param}: "
             f"fi=[{_fmt_diag_num(entry['fi_min'])}, {_fmt_diag_num(entry['fi_max'])}] outside "
             f"obs=[{_fmt_diag_num(entry['obs_min'])}, {_fmt_diag_num(entry['obs_max'])}] "
             f"(below={entry['below_obs_count']}, above={entry['above_obs_count']})"
         )
     return warnings, overshoot
+
+
+def _normalize_cast_id(raw: str) -> str:
+    txt = str(raw or "").strip()
+    if not txt:
+        return ""
+    if "-" in txt:
+        stn, cst = txt.split("-", 1)
+    else:
+        m = re.fullmatch(r"([A-Za-z0-9]+?)[Dd](\d+)", txt)
+        if not m:
+            return txt.upper()
+        stn, cst = m.group(1), m.group(2)
+    stn = stn.strip()
+    if re.fullmatch(r"0+\d+", stn):
+        stn = str(int(stn))
+    return f"{stn.upper()}-{cst.strip()}"
+
+
+def _haversine_km(lon1: float, lat1: float, lon2: float, lat2: float) -> float:
+    r = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(dlat / 2.0) ** 2
+        + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon / 2.0) ** 2
+    )
+    return 2.0 * r * math.asin(min(1.0, math.sqrt(a)))
+
+
+def _resolve_input_path(raw_path: str, cfg: dict, cfg_file: Path, output_dir: Path) -> Path:
+    cand = Path(raw_path)
+    if cand.exists() or cand.is_absolute():
+        return cand
+    bases = [cfg_file.parent]
+    for b in ("data_dir", "output_dir"):
+        if cfg.get(b):
+            bases.append(Path(cfg[b]).resolve())
+    bases.append(output_dir)
+    for base in bases:
+        resolved = base / cand
+        if resolved.exists():
+            return resolved
+    return cand
+
+
+def extract_bottle_points_from_xlsx(cfg: dict, cfg_file: Path, output_dir: Path) -> Path:
+    import openpyxl
+
+    xlsx_raw = cfg.get("bottle_list_xlsx")
+    if not xlsx_raw:
+        raise ValueError("bottle_list_xlsx is not set")
+    xlsx_path = _resolve_input_path(str(xlsx_raw), cfg, cfg_file, output_dir)
+    if not xlsx_path.is_file():
+        raise FileNotFoundError(f"找不到 bottle_list_xlsx: {xlsx_path}")
+
+    cr_raw = cfg.get("cr_table_csv")
+    cr_path = _resolve_input_path(str(cr_raw), cfg, cfg_file, output_dir) if cr_raw else (output_dir / "cr_metadata.csv")
+    if not cr_path.is_file():
+        raise FileNotFoundError(f"自動擷取 bottle_points.csv 找不到 cr_table_csv: {cr_path}")
+
+    cr_coords: dict[str, tuple[float, float]] = {}
+    cr_order: list[str] = []
+    with open(cr_path, "r", encoding="utf-8-sig", newline="") as f:
+        for row in csv.DictReader(f):
+            cid = _normalize_cast_id(row.get("Station_Cast") or f"{row.get('Station', '')}-{row.get('Cast', '')}")
+            if not cid:
+                continue
+            lat_s = str(row.get("Latitude", "")).strip()
+            lon_s = str(row.get("Longitude", "")).strip()
+            if not lat_s or not lon_s:
+                continue
+            cr_coords[cid] = (float(lat_s), float(lon_s))
+            if cid not in cr_order:
+                cr_order.append(cid)
+
+    selected_raw = cfg.get("selected_casts") or []
+    selected_norm = [_normalize_cast_id(c) for c in selected_raw if str(c).strip()]
+    cast_order = selected_norm if selected_norm else cr_order
+    selected_set = set(cast_order)
+
+    x_axis_type = str(cfg.get("x_axis_type") or "lon").strip().lower()
+    x_coord_by_cast: dict[str, float] = {}
+    if x_axis_type == "dist":
+        ordered_present = [c for c in cast_order if c in cr_coords]
+        cum_km = 0.0
+        prev_lon = prev_lat = None
+        for cid in ordered_present:
+            lat_v, lon_v = cr_coords[cid]
+            if prev_lon is not None and prev_lat is not None:
+                cum_km += _haversine_km(prev_lon, prev_lat, lon_v, lat_v)
+            x_coord_by_cast[cid] = round(cum_km, 3)
+            prev_lon, prev_lat = lon_v, lat_v
+    else:
+        for cid, (lat_v, lon_v) in cr_coords.items():
+            x_coord_by_cast[cid] = lat_v if x_axis_type == "lat" else lon_v
+
+    wb = openpyxl.load_workbook(xlsx_path, data_only=True)
+    ws = wb.active
+    col_map = {
+        str(cell.value).strip().lower(): cell.column
+        for cell in ws[1]
+        if cell.value is not None and str(cell.value).strip()
+    }
+    sc_col = col_map.get("station_cast")
+    stn_col = col_map.get("station")
+    cst_col = col_map.get("cast")
+    depth_col = col_map.get("depth")
+    if depth_col is None:
+        raise ValueError(f"bottle_list_xlsx 缺少必要欄位 'Depth': {xlsx_path}")
+    if sc_col is None and (stn_col is None or cst_col is None):
+        raise ValueError(f"bottle_list_xlsx 必須包含 'station_cast' 或 'Station'+'Cast' 欄位: {xlsx_path}")
+
+    points: list[dict] = []
+    for row_idx in range(2, ws.max_row + 1):
+        d_raw = ws.cell(row_idx, depth_col).value
+        if d_raw is None or str(d_raw).strip() == "":
+            continue
+        if sc_col is not None and ws.cell(row_idx, sc_col).value is not None:
+            cid = _normalize_cast_id(ws.cell(row_idx, sc_col).value)
+        else:
+            cid = _normalize_cast_id(f"{ws.cell(row_idx, stn_col).value}-{ws.cell(row_idx, cst_col).value}")
+        if not cid or (selected_set and cid not in selected_set):
+            continue
+        if cid not in x_coord_by_cast:
+            continue
+        points.append({
+            "Station_Cast": cid,
+            "X_Coord": x_coord_by_cast[cid],
+            "Depth": float(d_raw),
+        })
+
+    out_bp = output_dir / "bottle_points.csv"
+    out_bp.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_bp, "w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=["Station_Cast", "X_Coord", "Depth"])
+        writer.writeheader()
+        writer.writerows(points)
+    return out_bp
 
 
 def _clean_stale_outputs(step_id: str, output_dir: Path) -> None:
@@ -792,6 +944,13 @@ def main():
 
     # Step 3: ODV 出版級斷面繪圖
     if "plot" in selected_stages:
+        if cfg.get("bottle_list_xlsx") and not cfg.get("bottle_points_csv") and can_skip_stage("plot") is None:
+            try:
+                bp_csv = extract_bottle_points_from_xlsx(cfg, cfg_file, output_dir)
+                cfg["bottle_points_csv"] = str(bp_csv).replace("\\", "/")
+                _atomic_write_json(resolved_cfg_file, cfg)
+            except Exception as exc:
+                emit_failure_and_exit("plot", f"自動擷取 bottle_points.csv 失敗: {exc}", log_dir=logs_dir)
         plot_r = script_dir / "plot_ctd_section.R"
         execute_stage(
             "plot",

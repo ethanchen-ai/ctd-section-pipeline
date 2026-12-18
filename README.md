@@ -40,7 +40,15 @@ Create a folder (for example `./cruise_data`) containing:
 python scripts/run_pipeline.py --config ./job_config.json
 ```
 
-Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, and per-parameter `section_<param>.png`).
+Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, and per-parameter `section_<param>.png`). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
+
+### Public Demo Dataset (ODB `ctd15moa`)
+
+A de-identified 5-station Northern Taiwan Shelf-to-Kuroshio `.hex` + `.XMLCON` demo dataset derived from Ocean Data Bank `ctd15moa` is included under [`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md):
+
+```bash
+python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary
+```
 
 To re-render plots without re-running CTD conversion or `DIVAnd`:
 

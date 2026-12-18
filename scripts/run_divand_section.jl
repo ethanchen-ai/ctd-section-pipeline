@@ -13,6 +13,9 @@ struct ParamDiagnostics
     below_obs_count::Int
     above_obs_count::Int
     overshoot_detected::Bool
+    physical_violation::Bool
+    severity::String
+    transform::String
 end
 
 function _json_escape(s::AbstractString)
@@ -43,11 +46,14 @@ _json_num(x::Real) = isfinite(x) ? string(Float64(x)) : "null"
 
 function write_diagnostics_json(out_dir::AbstractString, entries::Vector{Pair{String, ParamDiagnostics}}, tol::Float64)
     overshoot_params = [k for (k, v) in entries if v.overshoot_detected]
+    physical_violation_params = [k for (k, v) in entries if v.physical_violation]
     io = IOBuffer()
     println(io, "{")
     println(io, "  \"tolerance\": ", _json_num(tol), ",")
     println(io, "  \"any_overshoot\": ", isempty(overshoot_params) ? "false" : "true", ",")
     println(io, "  \"overshoot_params\": [", join([_json_escape(p) for p in overshoot_params], ", "), "],")
+    println(io, "  \"any_physical_violation\": ", isempty(physical_violation_params) ? "false" : "true", ",")
+    println(io, "  \"physical_violation_params\": [", join([_json_escape(p) for p in physical_violation_params], ", "), "],")
     println(io, "  \"parameters\": {")
     for (idx, (p_name, st)) in enumerate(entries)
         comma = idx < length(entries) ? "," : ""
@@ -58,7 +64,10 @@ function write_diagnostics_json(out_dir::AbstractString, entries::Vector{Pair{St
         println(io, "      \"fi_max\": ", _json_num(st.fi_max), ",")
         println(io, "      \"below_obs_count\": ", st.below_obs_count, ",")
         println(io, "      \"above_obs_count\": ", st.above_obs_count, ",")
-        println(io, "      \"overshoot_detected\": ", st.overshoot_detected ? "true" : "false")
+        println(io, "      \"overshoot_detected\": ", st.overshoot_detected ? "true" : "false", ",")
+        println(io, "      \"physical_violation\": ", st.physical_violation ? "true" : "false", ",")
+        println(io, "      \"severity\": ", _json_escape(st.severity), ",")
+        println(io, "      \"transform\": ", _json_escape(st.transform))
         println(io, "    }", comma)
     end
     println(io, "  }")
@@ -165,13 +174,25 @@ function main()
         len_x = fill(len_x_val, size(xi_grid))
         len_y = fill(cur_ly_m, size(xi_grid))
 
-        println("[DIVAnd] 正在計算參數: ", param_name, " (N = ", length(vobs), ", len_x = ", round(len_x_val, digits=4), ", len_y = ", cur_ly_m, " m, epsilon2 = ", cur_eps2, ")...")
-        # 使用背景均值中心化 (Anomaly) 進行變分反演，確保水文變數(如鹽度 34 psu)在邊界自然收斂
-        v_mean = sum(vobs) / length(vobs)
-        v_anom = vobs .- v_mean
-
-        fi_anom, _ = DIVAndrun(mask, (pm1, pm2), (xi_grid, yi_grid), (xobs, yobs), v_anom, (len_x, len_y), cur_eps2; alphabc = 2)
-        fi = fi_anom .+ v_mean
+        use_log = (p_key in ("par", "fluorescence")) && all(vobs .>= 0.0)
+        transform_mode = use_log ? "log" : "linear"
+        println("[DIVAnd] 正在計算參數: ", param_name, " (N = ", length(vobs), ", transform = ", transform_mode, ", len_x = ", round(len_x_val, digits=4), ", len_y = ", cur_ly_m, " m, epsilon2 = ", cur_eps2, ")...")
+        # 使用背景均值中心化 (Anomaly) 進行變分反演；對 PAR/Fluorescence 採 log(v + delta) 轉換避免負值過衝
+        if use_log
+            pos_vals = vobs[vobs .> 0.0]
+            delta = isempty(pos_vals) ? 1e-3 : max(1e-3, 0.01 * minimum(pos_vals))
+            v_work = log.(vobs .+ delta)
+            v_mean = sum(v_work) / length(v_work)
+            v_anom = v_work .- v_mean
+            fi_anom, _ = DIVAndrun(mask, (pm1, pm2), (xi_grid, yi_grid), (xobs, yobs), v_anom, (len_x, len_y), cur_eps2; alphabc = 2)
+            fi_log = fi_anom .+ v_mean
+            fi = max.(exp.(fi_log) .- delta, 0.0)
+        else
+            v_mean = sum(vobs) / length(vobs)
+            v_anom = vobs .- v_mean
+            fi_anom, _ = DIVAndrun(mask, (pm1, pm2), (xi_grid, yi_grid), (xobs, yobs), v_anom, (len_x, len_y), cur_eps2; alphabc = 2)
+            fi = fi_anom .+ v_mean
+        end
         erri = DIVAnd_cpme(mask, (pm1, pm2), (xi_grid, yi_grid), (xobs, yobs), v_anom, (len_x, len_y), cur_eps2)
 
         obs_min = minimum(vobs)
@@ -183,12 +204,24 @@ function main()
         above_obs_count = count(v -> v > obs_max + overshoot_tol, valid_fi)
         overshoot_detected = (below_obs_count > 0) || (above_obs_count > 0)
 
+        has_neg_violation = (p_key in ("par", "fluorescence", "oxygen", "beamtransmission")) && any(v -> v < -overshoot_tol, valid_fi)
+        has_gt100_violation = (p_key == "beamtransmission") && any(v -> v > 100.0 + overshoot_tol, valid_fi)
+        physical_violation = has_neg_violation || has_gt100_violation
+        severity = physical_violation ? "physical_violation" : (overshoot_detected ? "mild_overshoot" : "ok")
+
         push!(diag_entries, param_name => ParamDiagnostics(
-            obs_min, obs_max, fi_min, fi_max, below_obs_count, above_obs_count, overshoot_detected
+            obs_min, obs_max, fi_min, fi_max, below_obs_count, above_obs_count, overshoot_detected, physical_violation, severity, transform_mode
         ))
-        if overshoot_detected
+        if physical_violation
             println(
-                "[DIVAnd] WARNING: overshoot detected for ", param_name,
+                "[DIVAnd] WARNING: overshoot (physical_violation) detected for ", param_name,
+                " (obs=[", round(obs_min, digits=4), ", ", round(obs_max, digits=4), "], ",
+                "fi=[", round(fi_min, digits=4), ", ", round(fi_max, digits=4), "], ",
+                "below=", below_obs_count, ", above=", above_obs_count, ")"
+            )
+        elseif overshoot_detected
+            println(
+                "[DIVAnd] WARNING: overshoot (mild_overshoot) detected for ", param_name,
                 " (obs=[", round(obs_min, digits=4), ", ", round(obs_max, digits=4), "], ",
                 "fi=[", round(fi_min, digits=4), ", ", round(fi_max, digits=4), "], ",
                 "below=", below_obs_count, ", above=", above_obs_count, ")"
