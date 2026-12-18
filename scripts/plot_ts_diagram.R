@@ -625,7 +625,6 @@ run_plot_ts_diagram <- function(config_path) {
     sprintf("%d casts (%d-%d m)", n_distinct(df$Station_Cast), round(min(df$Depth)), round(max(df$Depth)))
   )
 
-  caption_txt <- "Dashed contours: \u03c3\u03b8 = 23.0, 24.6, 26.6 kg/m\u00b3 (p_ref = 0 dbar)."
   if (!is.null(env_metrics) && nrow(env_metrics) > 0) {
     metric_lines <- vapply(seq_len(nrow(env_metrics)), function(i) {
       r <- env_metrics[i, ]
@@ -644,21 +643,18 @@ run_plot_ts_diagram <- function(config_path) {
       patchwork::plot_annotation(
         title = plot_title,
         subtitle = subtitle_txt,
-        caption = caption_txt,
         theme = theme(
           plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
-          plot.subtitle = element_text(hjust = 0.5, size = 10, colour = "grey30"),
-          plot.caption = element_text(hjust = 0.5, size = 8.5, colour = "grey35")
+          plot.subtitle = element_text(hjust = 0.5, size = 10, colour = "grey30")
         )
       )
-    ggsave(filename = out_file, plot = combined, width = 14, height = 6.8, dpi = 300)
+    ggsave(filename = out_file, plot = combined, width = 14, height = 6.6, dpi = 300)
   } else {
     p_single <- p_ts +
-      labs(title = plot_title, subtitle = subtitle_txt, caption = caption_txt) +
+      labs(title = plot_title, subtitle = subtitle_txt) +
       theme(
-        plot.title = element_text(hjust = 0.5, size = 15, face = "bold"),
-        plot.subtitle = element_text(hjust = 0.5, size = 10, colour = "grey30"),
-        plot.caption = element_text(hjust = 0.5, size = 8.5, colour = "grey35", lineheight = 1.15)
+        plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
+        plot.subtitle = element_text(hjust = 0.5, size = 10, colour = "grey30")
       )
     ggsave(filename = out_file, plot = p_single, width = 11, height = 8, dpi = 300)
   }
