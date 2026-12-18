@@ -344,7 +344,18 @@ run_plot_ts_diagram <- function(config_path) {
     ref_path <- resolve_upstream_ref_path(cfg)
     upstream_env <- build_upstream_envelopes(ref_path)
     if (!is.null(upstream_env)) {
-      env_metrics <- compute_multi_wm_metrics(df, upstream_env$stats)
+      obs_s_min <- min(df$salinity, na.rm = TRUE)
+      if (is.finite(obs_s_min) && obs_s_min >= 33.2 && any(upstream_env$stats$water_mass %in% c("CDW", "CCW_CDW"))) {
+        message(sprintf("[T-S] 觀測最低鹽度 %.2f >= 33.20 psu，自動略過 CDW/CCW 低鹽羽流包絡線。", obs_s_min))
+        upstream_env$stats <- upstream_env$stats %>% filter(!water_mass %in% c("CDW", "CCW_CDW"))
+        upstream_env$ts_polygons <- upstream_env$ts_polygons %>% filter(!water_mass %in% c("CDW", "CCW_CDW"))
+        upstream_env$sp_polygons <- upstream_env$sp_polygons %>% filter(!water_mass %in% c("CDW", "CCW_CDW"))
+      }
+      if (nrow(upstream_env$stats) > 0) {
+        env_metrics <- compute_multi_wm_metrics(df, upstream_env$stats)
+      } else {
+        upstream_env <- NULL
+      }
     }
   }
 
