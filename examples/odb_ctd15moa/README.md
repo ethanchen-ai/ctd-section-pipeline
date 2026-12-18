@@ -8,15 +8,15 @@ A self-contained, de-identified 5-station NW→SE hydrographic transect across t
 - **URL:** https://www.odb.ntu.edu.tw/ctd/ctd15moa/
 - **Citation:** Ocean Data Bank, National Science and Technology Council (https://www.odb.ntu.edu.tw/)
 
-## Transect Stations (NW → SE)
+## Transect Stations (NW → SE, Equidistant $\Delta\text{lon}=+0.50^\circ$, $\Delta\text{lat}=-0.25^\circ$, ~57.3 km/step)
 
 | Station_Cast | Latitude (°N) | Longitude (°E) | Profile Depth (m) | Bottom Depth (m) | Regime |
 |---|---:|---:|---:|---:|---|
-| `N1-1` | 25.75 | 121.00 | 0–85 | 95 | ECS Inner Shelf |
-| `N2-1` | 25.50 | 121.50 | 0–125 | 135 | ECS Outer Shelf |
-| `N3-1` | 25.50 | 121.75 | 0–200 | 220 | Shelf Break / Slope |
-| `N4-1` | 25.25 | 122.25 | 0–700 | 750 | Kuroshio Western Flank |
-| `N5-1` | 25.00 | 122.75 | 0–1550 | 1600 | Kuroshio Core |
+| `N1-1` | 26.00 | 121.00 | 0–80 | 90 | ECS Inner Shelf |
+| `N2-1` | 25.75 | 121.50 | 0–100 | 110 | ECS Outer Shelf |
+| `N3-1` | 25.50 | 122.00 | 0–250 | 270 | Shelf Break / Slope |
+| `N4-1` | 25.25 | 122.50 | 0–1050 | 1100 | Kuroshio Western Flank |
+| `N5-1` | 25.00 | 123.00 | 0–1600 | 1650 | Kuroshio Core |
 
 ## Files
 
