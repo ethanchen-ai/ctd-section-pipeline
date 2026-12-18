@@ -45,7 +45,8 @@ ctd-section-pipeline/
     ├── process_ctd_cnv.R    # SBE 轉檔、下放濾除與 1m 網格化
     ├── ensure_julia_divand.R# Julia 與 DIVAnd.jl 套件自檢
     ├── run_divand_section.jl# Julia 二維變分插值 (支援各參數專屬長度設定)
-    └── plot_ctd_section.R   # ODV 斷面圖出圖 (含測站觀測軌跡虛線)
+    ├── plot_ctd_section.R   # ODV 斷面圖出圖 (含測站觀測軌跡虛線)
+    └── plot_ts_diagram.R    # T-S 與等密度面辣度 (π) 雙面板圖 (含多水團上游包絡線)
 ```
 
 ---
@@ -97,13 +98,14 @@ python scripts/run_pipeline.py --config ./job_config.json
 執行完成後，打開 `./cruise_data/output/` 資料夾查看成果圖表：
 - **`section_ALL_combined.png`**：所有選定參數的出版級合併大圖（包含溫、鹽、螢光、溶氧等）。
 - **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
+- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.R` 產出 T–S 多水團上游包絡線（`Kuroshio` / `SCSW` / `CDW`）與等密度面辣度（$\pi$ vs. $\sigma_\theta$）雙面板驗證圖（可透過 `enable_ts_diagram`、`ts_water_masses`、`ts_season_overlay`、`ts_upstream_envelope`、`ts_upstream_ref_csv`、`enable_spiciness_panel` 設定）。
 - **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
 
 > **進階功能**：`run_divand_section.jl` 對 `par` 與 `fluorescence` 自動採用對數空間變分內插並於 `diva_diagnostics.json` 區分 `physical_violation` 與 `mild_overshoot`；`job_config.json` 支援 `bottle_list_xlsx` 於 `plot` 前自動擷取 `bottle_points.csv`；`scripts/fill_bottle_list.py --allow-partial` 支援航次尚未全數採樣完成時僅填入已存在測站。
 
-### 公開範例資料集（ODB `ctd15moa` 北台灣陸棚至黑潮斷面）
+### 公開範例資料集（ODB `ctd15moa` 夏季氣候態：北台灣陸棚至黑潮斷面）
 
-專案內附以國科會海洋學門資料庫（ODB）`ctd15moa` 公開網格資料製作的 5 站 `.hex` + `.XMLCON` 範例（[`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md)）：
+專案內附以國科會海洋學門資料庫（ODB）`ctd15moa` 夏季氣候態（`time_period = 15`，6–8 月）製作的 5 站 `.hex` + `.XMLCON` 範例（[`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md)）：
 ```bash
 python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary
 ```

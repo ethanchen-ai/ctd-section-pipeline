@@ -147,11 +147,73 @@ def _resolve_expected_params(
     return available if available else list(selected_params or [])
 
 
+def _is_truthy(val, default: bool = True) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)):
+        return val != 0
+    return str(val).strip().lower() in {"true", "1", "yes", "y"}
+
+
+def should_generate_ts_diagram(
+    output_dir: Path,
+    selected_params: list[str] | None = None,
+    enable_ts_diagram=None,
+) -> bool:
+    """僅當 enable_ts_diagram 啟用且 ctd_1m_profiles.csv 具備有效溫度與鹽度觀測時，才應產出 ts_diagram.png"""
+    enabled = enable_ts_diagram
+    if enabled is None:
+        rcfg_path = output_dir / "resolved_config.json"
+        if rcfg_path.exists():
+            try:
+                rcfg = json.loads(rcfg_path.read_text(encoding="utf-8"))
+                enabled = rcfg.get("enable_ts_diagram", True)
+            except (json.JSONDecodeError, OSError):
+                enabled = True
+    if not _is_truthy(enabled, default=True):
+        return False
+
+    profiles_path = output_dir / "ctd_1m_profiles.csv"
+    if not profiles_path.exists() or not profiles_path.is_file() or profiles_path.stat().st_size == 0:
+        return False
+
+    try:
+        with open(profiles_path, "r", encoding="utf-8-sig", errors="replace", newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader, None)
+            if not header:
+                return False
+            lower_map = {col.strip().lower(): idx for idx, col in enumerate(header)}
+            if "temperature" not in lower_map or "salinity" not in lower_map:
+                return False
+            t_idx = lower_map["temperature"]
+            s_idx = lower_map["salinity"]
+            valid_pairs = 0
+            for row in reader:
+                if len(row) <= max(t_idx, s_idx):
+                    continue
+                try:
+                    t_val = float(row[t_idx])
+                    s_val = float(row[s_idx])
+                except ValueError:
+                    continue
+                if math.isfinite(t_val) and math.isfinite(s_val):
+                    valid_pairs += 1
+                    if valid_pairs >= 2:
+                        return True
+    except OSError:
+        return False
+    return False
+
+
 def verify_step_outputs(
     step_id: str,
     output_dir: Path,
     selected_params: list[str] | None = None,
     bathy_tif: str | None = None,
+    enable_ts_diagram=None,
 ) -> list[str]:
     """預設 FAIL 產物校驗：確認步驟執行後真實產物存在且非空"""
     verified: list[Path] = []
@@ -222,6 +284,10 @@ def verify_step_outputs(
             combined = output_dir / "section_ALL_combined.png"
             _verify_file_non_empty(combined)
             verified.append(combined)
+        if should_generate_ts_diagram(output_dir, selected_params, enable_ts_diagram):
+            ts_png = output_dir / "ts_diagram.png"
+            _verify_file_non_empty(ts_png)
+            verified.append(ts_png)
     return [str(p) for p in verified]
 
 
@@ -622,7 +688,7 @@ def _clean_stale_outputs(step_id: str, output_dir: Path) -> None:
     """重跑特定步驟前清理可能殘留的舊參數矩陣或圖檔，確保重入冪等性"""
     patterns = {
         "divand": ["diva_int_*.csv", "diva_err_*.csv", "diva_diagnostics.json"],
-        "plot": ["section_*.png"],
+        "plot": ["section_*.png", "ts_diagram.png"],
     }.get(step_id, [])
     for pat in patterns:
         for old_file in output_dir.glob(pat):
@@ -771,7 +837,15 @@ def main():
                 pass
     _atomic_write_json(resolved_cfg_file, cfg)
 
-    def execute_stage(step_id: str, cmd: list, desc: str, log_name: str, verify: bool = True, track_state: bool = True):
+    def execute_stage(
+        step_id: str,
+        cmd: list,
+        desc: str,
+        log_name: str,
+        verify: bool = True,
+        track_state: bool = True,
+        post_cmd: tuple[list, str, str] | None = None,
+    ):
         nonlocal upstream_reran
         if track_state:
             skipped_outputs = can_skip_stage(step_id)
@@ -829,10 +903,41 @@ def main():
                 }, ensure_ascii=False))
             sys.exit(res["returncode"])
 
+        if post_cmd is not None:
+            p_cmd, p_desc, p_log = post_cmd
+            p_res = run_cmd(p_cmd, p_desc, log_path=logs_dir / p_log, quiet=quiet)
+            if not p_res["ok"]:
+                record["status"] = "failed"
+                record["returncode"] = p_res["returncode"]
+                record["log_file"] = p_res["log_file"]
+                record["log_tail"] = p_res["log_tail"]
+                step_records.append(record)
+                if track_state:
+                    pipeline_state["steps"][step_id] = {
+                        "status": "failed",
+                        "updated_at": now_iso,
+                        "config_hash": cfg_hash,
+                        "returncode": p_res["returncode"],
+                        "log_file": p_res["log_file"],
+                    }
+                    _atomic_write_json(state_path, pipeline_state)
+                if args.json_summary:
+                    print(json.dumps({
+                        "status": "failed",
+                        "failed_step": step_id,
+                        "error": f"{p_desc} failed (exit {p_res['returncode']})",
+                        "total_duration_sec": round(time.time() - total_t0, 2),
+                        "steps": step_records,
+                    }, ensure_ascii=False))
+                sys.exit(p_res["returncode"])
+
         if verify:
             try:
                 record["verified_outputs"] = verify_step_outputs(
-                    step_id, output_dir, cfg.get("selected_params")
+                    step_id,
+                    output_dir,
+                    cfg.get("selected_params"),
+                    enable_ts_diagram=cfg.get("enable_ts_diagram"),
                 )
             except OutputVerificationError as exc:
                 record["status"] = "verification_failed"
@@ -952,11 +1057,20 @@ def main():
             except Exception as exc:
                 emit_failure_and_exit("plot", f"自動擷取 bottle_points.csv 失敗: {exc}", log_dir=logs_dir)
         plot_r = script_dir / "plot_ctd_section.R"
+        ts_post_cmd = None
+        if should_generate_ts_diagram(output_dir, cfg.get("selected_params"), cfg.get("enable_ts_diagram")):
+            ts_r = script_dir / "plot_ts_diagram.R"
+            ts_post_cmd = (
+                [rscript_bin, str(ts_r), "--config", str(resolved_cfg_file)],
+                "Step 3.2: 繪製 T-S 溫鹽水團分佈圖",
+                "plot_ts.log",
+            )
         execute_stage(
             "plot",
             [rscript_bin, str(plot_r), "--config", str(resolved_cfg_file)],
             "Step 3: 繪製出版級 ODV 斷面圖",
             "plot.log",
+            post_cmd=ts_post_cmd,
         )
 
     total_dt = round(time.time() - total_t0, 2)

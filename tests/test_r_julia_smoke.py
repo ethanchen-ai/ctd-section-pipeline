@@ -515,6 +515,177 @@ cat("PARITY_OK\\n")
         self.assertTrue(out_png.is_file())
         self.assertEqual(out_png.read_bytes()[:8], PNG_SIGNATURE)
 
+    def test_plot_ts_diagram_renders_and_skips_when_missing_salinity(self):
+        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
+        if not rscript_bin:
+            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
+
+        _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
+        cfg_ts = self.out_dir / "job_config_ts.json"
+        cfg_ts.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "enable_ts_diagram": True,
+                "ts_water_masses": "ne_taiwan_kuroshio",
+                "ts_season_overlay": "both",
+                "plot_title": "T-S Smoke Test",
+            }),
+            encoding="utf-8",
+        )
+        res = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_ts)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res.returncode, 0, msg=f"plot_ts_diagram.R failed:\n{res.stdout}\n{res.stderr}")
+        ts_png = self.out_dir / "ts_diagram.png"
+        self.assertTrue(ts_png.is_file())
+        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+        # Negative test: missing salinity column should exit 0 cleanly without creating ts_diagram.png
+        ts_png.unlink()
+        (self.out_dir / "ctd_1m_profiles.csv").write_text(
+            "Station_Cast,Depth,temperature\n"
+            "1-1,5,25.5\n"
+            "1-1,15,24.5\n",
+            encoding="utf-8",
+        )
+        res_neg = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_ts)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_neg.returncode, 0, msg=f"plot_ts_diagram.R negative test failed:\n{res_neg.stdout}\n{res_neg.stderr}")
+        self.assertFalse(ts_png.exists())
+
+    def test_plot_ts_diagram_upstream_envelope_modes_and_missing_ref(self):
+        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
+        if not rscript_bin:
+            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
+
+        _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
+        # Write deeper synthetic casts (>= 50 m) so envelope metrics trigger
+        with (self.out_dir / "ctd_1m_profiles.csv").open("w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["Station_Cast", "Depth", "temperature", "salinity"])
+            for d in range(10, 210, 20):
+                w.writerow(["N5-1", d, 28.0 - 0.05 * d, 34.5 + 0.002 * d])
+                w.writerow(["N1-1", d, 26.0 - 0.04 * d, 33.8 + 0.001 * d])
+
+        # 1. Enabled (default / explicit true)
+        cfg_on = self.out_dir / "job_ts_env_on.json"
+        cfg_on.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_water_masses": "ne_taiwan_kuroshio",
+                "ts_upstream_envelope": True,
+            }),
+            encoding="utf-8",
+        )
+        res_on = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_on)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_on.returncode, 0, msg=res_on.stderr)
+        self.assertIn("Upstream Env. Hit Summary", res_on.stdout + res_on.stderr)
+        ts_png = self.out_dir / "ts_diagram.png"
+        self.assertTrue(ts_png.is_file())
+        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+        # 1b. Single-panel mode (enable_spiciness_panel = false) + legacy CSV without water_mass column
+        legacy_ref = self.out_dir / "legacy_single_wm.csv"
+        legacy_ref.write_text(
+            "profile_id,pressure,temperature,salinity\n"
+            "P1,5,28.5,34.3\nP1,150,20.5,34.85\nP1,600,7.5,34.30\n"
+            "P2,5,28.2,34.2\nP2,150,20.2,34.80\nP2,600,7.4,34.28\n",
+            encoding="utf-8",
+        )
+        ts_png.unlink()
+        cfg_single = self.out_dir / "job_ts_single_panel.json"
+        cfg_single.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_water_masses": "ne_taiwan_kuroshio",
+                "ts_upstream_envelope": True,
+                "ts_upstream_ref_csv": str(legacy_ref),
+                "enable_spiciness_panel": False,
+            }),
+            encoding="utf-8",
+        )
+        res_single = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_single)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_single.returncode, 0, msg=res_single.stderr)
+        self.assertIn("Upstream Env. Hit Summary", res_single.stdout + res_single.stderr)
+        self.assertTrue(ts_png.is_file())
+        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+        # 2. Disabled (ts_upstream_envelope = false)
+        ts_png.unlink()
+        cfg_off = self.out_dir / "job_ts_env_off.json"
+        cfg_off.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_water_masses": "ne_taiwan_kuroshio",
+                "ts_upstream_envelope": False,
+            }),
+            encoding="utf-8",
+        )
+        res_off = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_off)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_off.returncode, 0, msg=res_off.stderr)
+        self.assertNotIn("Upstream Env. Hit Summary", res_off.stdout + res_off.stderr)
+        self.assertTrue(ts_png.is_file())
+
+        # 3. Missing reference CSV degrades safely
+        ts_png.unlink()
+        cfg_missing = self.out_dir / "job_ts_env_missing.json"
+        cfg_missing.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_upstream_envelope": True,
+                "ts_upstream_ref_csv": str(self.out_dir / "nonexistent_ref.csv"),
+            }),
+            encoding="utf-8",
+        )
+        res_missing = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_missing)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_missing.returncode, 0, msg=res_missing.stderr)
+        self.assertIn("找不到上游水團參考檔", res_missing.stdout + res_missing.stderr)
+        self.assertTrue(ts_png.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

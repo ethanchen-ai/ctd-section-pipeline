@@ -40,11 +40,11 @@ Create a folder (for example `./cruise_data`) containing:
 python scripts/run_pipeline.py --config ./job_config.json
 ```
 
-Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, and per-parameter `section_<param>.png`). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
+Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, per-parameter `section_<param>.png`, and `ts_diagram.png` via `scripts/plot_ts_diagram.R` when both `temperature` and `salinity` are present). The dual-panel `ts_diagram.png` combines a T–S diagram with multi-water-mass summer upstream envelopes (`Kuroshio`, `SCSW`, `CDW` in `references/ne_taiwan_upstream_summer_ts.csv`) and an orthogonal Isopycnal Spiciness ($\pi$ vs. $\sigma_\theta$) panel (`enable_ts_diagram`, `ts_water_masses`, `ts_season_overlay`, `ts_upstream_envelope`, `ts_upstream_ref_csv`, `enable_spiciness_panel`). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
 
-### Public Demo Dataset (ODB `ctd15moa`)
+### Public Demo Dataset (ODB `ctd15moa` Summer Climatology)
 
-A de-identified 5-station Northern Taiwan Shelf-to-Kuroshio `.hex` + `.XMLCON` demo dataset derived from Ocean Data Bank `ctd15moa` is included under [`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md):
+A de-identified 5-station Northern Taiwan Shelf-to-Kuroshio `.hex` + `.XMLCON` demo dataset derived from Ocean Data Bank `ctd15moa` Summer Climatology (`time_period = 15`, Jun–Aug) is included under [`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md):
 
 ```bash
 python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary
