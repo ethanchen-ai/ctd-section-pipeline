@@ -242,7 +242,7 @@ detect_deep_extrema <- function(df) {
         slice_max(order_by = salinity, n = 1, with_ties = FALSE) %>%
         mutate(
           kind = "Observed Smax",
-          label = sprintf("Obs. Smax (%s)\n%.2f psu @ %d m", Station_Cast, salinity, round(Depth))
+          label = sprintf("Smax (%s)\n%.2f psu @ %d m", Station_Cast, salinity, round(Depth))
         )
     }
   }
@@ -267,7 +267,7 @@ detect_deep_extrema <- function(df) {
         slice_min(order_by = salinity, n = 1, with_ties = FALSE) %>%
         mutate(
           kind = "Observed Smin",
-          label = sprintf("Obs. Smin (%s)\n%.2f psu @ %d m", Station_Cast, salinity, round(Depth))
+          label = sprintf("Smin (%s)\n%.2f psu @ %d m", Station_Cast, salinity, round(Depth))
         )
     }
   }
@@ -445,28 +445,27 @@ run_plot_ts_diagram <- function(config_path) {
 
   p_ts <- p_ts +
     geom_path(data = df, aes(x = salinity, y = temperature, group = Station_Cast),
-              colour = "grey30", linewidth = 0.5, alpha = 0.65) +
+              colour = "grey35", linewidth = 0.45, alpha = 0.6) +
     geom_point(data = df, aes(x = salinity, y = temperature, colour = Depth),
-               size = 1.8, alpha = 0.9) +
+               size = 1.6, alpha = 0.92) +
     scale_color_viridis_c(
       option = "viridis", direction = -1, name = "Depth (m)",
-      guide = guide_colorbar(reverse = TRUE, barheight = unit(4.5, "cm"))
+      guide = guide_colorbar(reverse = TRUE, barwidth = unit(0.4, "cm"), barheight = unit(4.2, "cm"))
     )
 
   if (ts_water_masses == "ne_taiwan_kuroshio") {
     wm_df <- data.frame(
-      salinity = c(34.50, 34.77, 34.68, 34.52, 33.88),
-      temperature = c(26.6, 19.6, 13.0, 6.2, 22.8),
-      name = c("KSW", "KTW\n(Smax)", "WNPCW", "KIW\n(Smin)", "SMW / ECSW")
+      salinity = c(34.52, 34.86, 34.67, 34.50, 33.86),
+      temperature = c(26.5, 19.3, 13.0, 6.2, 22.8),
+      name = c("KSW", "KTW", "WNPCW", "KIW", "SMW / ECSW")
     ) %>%
       filter(salinity >= xlim_use[1], salinity <= xlim_use[2], temperature >= ylim_use[1], temperature <= ylim_use[2])
     if (nrow(wm_df) > 0) {
       p_ts <- p_ts +
-        geom_label(
+        geom_text(
           data = wm_df, aes(x = salinity, y = temperature, label = name),
-          fill = alpha("white", 0.85), colour = "#1e293b",
-          size = 2.9, fontface = "bold", linewidth = 0.25,
-          label.padding = unit(0.16, "lines"), lineheight = 0.9, inherit.aes = FALSE
+          colour = "#334155", size = 3.0, fontface = "bold.italic",
+          lineheight = 0.9, inherit.aes = FALSE
         )
     }
   }
@@ -475,53 +474,53 @@ run_plot_ts_diagram <- function(config_path) {
   if (!is.null(obs_ext) && nrow(obs_ext) > 0) {
     p_ts <- p_ts +
       geom_point(data = obs_ext, aes(x = salinity, y = temperature, shape = kind),
-                 size = 3.4, fill = "#ef4444", colour = "black", stroke = 0.8, inherit.aes = FALSE) +
-      scale_shape_manual(name = "Observed Extrema", values = c("Observed Smax" = 24, "Observed Smin" = 25)) +
-      ggrepel::geom_label_repel(
+                 size = 3.2, fill = "#dc2626", colour = "black", stroke = 0.75, inherit.aes = FALSE) +
+      scale_shape_manual(name = NULL, values = c("Observed Smax" = 24, "Observed Smin" = 25), guide = "none") +
+      ggrepel::geom_text_repel(
         data = obs_ext, aes(x = salinity, y = temperature, label = label),
         size = 2.8, fontface = "bold", colour = "#991b1b",
-        fill = alpha("white", 0.88), label.size = 0.25,
-        box.padding = 0.4, point.padding = 0.25, min.segment.length = 0, seed = 42, inherit.aes = FALSE
+        bg.color = "white", bg.r = 0.12,
+        box.padding = 0.45, point.padding = 0.3, min.segment.length = 0,
+        segment.colour = "#991b1b", segment.size = 0.35, seed = 42, inherit.aes = FALSE
       )
   }
 
   p_ts <- p_ts +
     ggrepel::geom_label_repel(
       data = stn_labels, aes(x = salinity, y = temperature, label = Station_Cast),
-      size = 3.1, fontface = "bold", colour = "#0f172a",
-      fill = alpha("white", 0.90), label.size = 0.28,
-      box.padding = 0.32, point.padding = 0.22, min.segment.length = 0, seed = 123, inherit.aes = FALSE
+      size = 2.9, fontface = "bold", colour = "#0f172a",
+      fill = alpha("white", 0.92), label.size = 0.25, label.padding = unit(0.15, "lines"),
+      box.padding = 0.3, point.padding = 0.2, min.segment.length = 0,
+      segment.size = 0.3, seed = 123, inherit.aes = FALSE
     ) +
     coord_cartesian(xlim = xlim_use, ylim = ylim_use, expand = FALSE) +
     labs(
-      title = "A. T-S Diagram & Multi-Water-Mass Envelopes",
+      title = "(a) T-S Diagram & Upstream Envelopes",
       x = expression(bold("Salinity (psu)")),
       y = expression(bold("Temperature ("*degree*"C)"))
     ) +
-    theme_bw(base_size = 12) +
+    theme_bw(base_size = 11.5) +
     theme(
-      plot.title = element_text(hjust = 0.5, size = 12.5, face = "bold"),
-      axis.title = element_text(size = 12, face = "bold"),
-      axis.text = element_text(size = 10.5, colour = "black"),
+      plot.title = element_text(hjust = 0, size = 12, face = "bold"),
+      axis.title = element_text(size = 11.5, face = "bold"),
+      axis.text = element_text(size = 10, colour = "black"),
       panel.grid.minor = element_blank(),
-      panel.grid.major = element_line(colour = "grey92", linewidth = 0.3),
-      legend.title = element_text(size = 9.5, face = "bold"),
-      legend.text = element_text(size = 8.8),
-      legend.position = if (enable_spiciness_panel) "bottom" else "right",
-      legend.box = if (enable_spiciness_panel) "horizontal" else "vertical"
+      panel.grid.major = element_line(colour = "grey93", linewidth = 0.3),
+      legend.title = element_text(size = 9, face = "bold"),
+      legend.text = element_text(size = 8.5),
+      legend.background = element_rect(fill = alpha("white", 0.90), colour = "grey75", linewidth = 0.3),
+      legend.key.size = unit(0.42, "cm"),
+      legend.position = if (enable_spiciness_panel) "right" else "right"
+    ) +
+    guides(
+      fill = guide_legend(ncol = 1, order = 1, title = "Upstream Ref."),
+      colour = guide_colorbar(reverse = TRUE, barwidth = unit(0.4, "cm"), barheight = unit(4.0, "cm"), order = 2)
     )
-  if (enable_spiciness_panel) {
-    p_ts <- p_ts + guides(
-      fill = guide_legend(ncol = 1, order = 1),
-      shape = guide_legend(ncol = 1, order = 2),
-      colour = guide_colorbar(reverse = TRUE, barwidth = unit(3.2, "cm"), barheight = unit(0.45, "cm"), direction = "horizontal", order = 3)
-    )
-  }
 
   # ===========================================================================
   # Panel B: Method 2 Isopycnal Spiciness (pi vs. sigma_theta)
   # ===========================================================================
-  stn_palette <- c("N1-1" = "#e11d48", "N2-1" = "#f97316", "N3-1" = "#eab308", "N4-1" = "#0ea5e9", "N5-1" = "#1e3a8a")
+  stn_palette <- c("N1-1" = "#e11d48", "N2-1" = "#f97316", "N3-1" = "#ca8a04", "N4-1" = "#0284c7", "N5-1" = "#1e3a8a")
   extra_stns <- setdiff(sort(unique(df$Station_Cast)), names(stn_palette))
   if (length(extra_stns) > 0) {
     extra_cols <- scales::hue_pal()(length(extra_stns))
@@ -534,12 +533,11 @@ run_plot_ts_diagram <- function(config_path) {
     for (i in seq_len(nrow(env_metrics))) {
       r <- env_metrics[i, ]
       if (is.finite(r$kuro_dpi)) {
-        stn_leg_labels[r$Station_Cast] <- sprintf("%s (dPi=%+.2f, KU=%d%%)", r$Station_Cast, r$kuro_dpi, round(r$kuro_hit))
+        stn_leg_labels[r$Station_Cast] <- sprintf("%s (KU %d%%, \u0394\u03c0 %+.2f)", r$Station_Cast, round(r$kuro_hit), r$kuro_dpi)
       } else if (is.finite(r$cdw_hit) || is.finite(r$scsw_hit)) {
-        stn_leg_labels[r$Station_Cast] <- sprintf("%s (SCSW=%s%%, CDW=%s%%)",
+        stn_leg_labels[r$Station_Cast] <- sprintf("%s (SCSW %s%%)",
                                                   r$Station_Cast,
-                                                  ifelse(is.finite(r$scsw_hit), round(r$scsw_hit), "-"),
-                                                  ifelse(is.finite(r$cdw_hit), round(r$cdw_hit), "-"))
+                                                  ifelse(is.finite(r$scsw_hit), round(r$scsw_hit), "-"))
       }
     }
   }
@@ -562,43 +560,47 @@ run_plot_ts_diagram <- function(config_path) {
         aes(x = spice, y = sigma_theta, fill = water_mass, group = water_mass),
         alpha = 0.16, colour = "grey45", linewidth = 0.3, inherit.aes = FALSE
       ) +
-      scale_fill_manual(name = "Upstream Envelopes", values = wm_palette, labels = wm_labels, guide = "none")
+      scale_fill_manual(name = "Upstream Ref.", values = wm_palette, labels = wm_labels, guide = "none")
   }
   for (kb in key_breaks) {
     if (kb <= sig_ylim[1] && kb >= sig_ylim[2]) {
       p_sp <- p_sp +
-        geom_hline(yintercept = kb, colour = "grey45", linetype = "dashed", linewidth = 0.5) +
-        annotate("text", x = sp_xlim[1] + 0.08, y = kb - 0.08, label = sprintf("sigma_theta = %.1f", kb),
-                 hjust = 0, vjust = 0, size = 2.8, colour = "grey30")
+        geom_hline(yintercept = kb, colour = "grey50", linetype = "dashed", linewidth = 0.45) +
+        annotate("text", x = sp_xlim[1] + 0.1, y = kb - 0.08, label = sprintf("\u03c3\u03b8 = %.1f", kb),
+                 hjust = 0, vjust = 0, size = 2.8, colour = "grey35")
     }
   }
   p_sp <- p_sp +
     geom_path(data = df, aes(x = spice, y = sigma_theta, colour = Station_Cast, group = Station_Cast),
-              linewidth = 1.0, alpha = 0.9) +
+              linewidth = 0.95, alpha = 0.92) +
     geom_point(data = stn_labels, aes(x = spice, y = sigma_theta, colour = Station_Cast),
-               size = 2.4, shape = 16) +
-    scale_colour_manual(name = "Stations (Subsurf dPi & Kuroshio Hit)", values = stn_palette, labels = stn_leg_labels) +
+               size = 2.2, shape = 16) +
+    scale_colour_manual(name = "Stations (\u226550 m / \u03c3\u03b8\u226523)", values = stn_palette, labels = stn_leg_labels) +
     scale_y_reverse() +
     coord_cartesian(xlim = sp_xlim, ylim = sig_ylim, expand = FALSE) +
     labs(
-      title = expression(bold("B. Isopycnal Spiciness ("*pi*") vs. "*sigma[theta])),
-      x = expression(bold("Isopycnal Spiciness "*pi*" (kg/m"^3*", Flament 2002)")),
+      title = expression(bold("(b) Isopycnal Spiciness ("*pi*") vs. "*sigma[theta])),
+      x = expression(bold("Isopycnal Spiciness "*pi*" (kg/m"^3*")")),
       y = expression(bold("Potential Density Anomaly "*sigma[theta]*" (kg/m"^3*")"))
     ) +
-    theme_bw(base_size = 12) +
+    theme_bw(base_size = 11.5) +
     theme(
-      plot.title = element_text(hjust = 0.5, size = 12.5, face = "bold"),
-      axis.title = element_text(size = 12, face = "bold"),
-      axis.text = element_text(size = 10.5, colour = "black"),
+      plot.title = element_text(hjust = 0, size = 12, face = "bold"),
+      axis.title = element_text(size = 11.5, face = "bold"),
+      axis.text = element_text(size = 10, colour = "black"),
       panel.grid.minor = element_blank(),
-      panel.grid.major = element_line(colour = "grey92", linewidth = 0.3),
-      legend.title = element_text(size = 9.5, face = "bold"),
-      legend.text = element_text(size = 8.6),
-      legend.position = "bottom"
+      panel.grid.major = element_line(colour = "grey93", linewidth = 0.3),
+      legend.title = element_text(size = 8.5, face = "bold"),
+      legend.text = element_text(size = 8.2),
+      legend.position = c(0.97, 0.03),
+      legend.justification = c(1, 0),
+      legend.background = element_rect(fill = alpha("white", 0.92), colour = "grey75", linewidth = 0.3),
+      legend.key.height = unit(0.38, "cm"),
+      legend.key.width = unit(0.45, "cm")
     ) +
     guides(colour = guide_legend(ncol = 1))
 
-  # Title, subtitle, and multi-water-mass caption
+  # Title, subtitle, and concise publication caption
   plot_title <- if (!is.null(cfg$plot_title) && nzchar(trimws(cfg$plot_title))) {
     paste0(trimws(cfg$plot_title), " — T-S & Spiciness")
   } else {
@@ -609,19 +611,18 @@ run_plot_ts_diagram <- function(config_path) {
   is_odb_clim <- grepl("odb_ctd15moa|ctd15moa", cfg_blob, ignore.case = TRUE)
   is_odb_summer <- is_odb_clim && (ts_season_overlay == "summer" || grepl("summer", cfg_blob, ignore.case = TRUE))
   clim_label <- if (is_odb_summer) {
-    "Data: Summer Climatology (ODB ctd15moa, time_period=15, Jun-Aug)"
+    "ODB ctd15moa Summer Climatology (Jun-Aug, time_period=15)"
   } else if (is_odb_clim) {
-    "Data: ODB ctd15moa climatology"
+    "ODB ctd15moa Climatology"
   } else {
     ""
   }
   subtitle_txt <- paste0(
-    sprintf("%d casts | Depth: %d-%d m", n_distinct(df$Station_Cast), round(min(df$Depth)), round(max(df$Depth))),
-    if (nzchar(clim_label)) paste0("  |  ", clim_label) else "",
-    if (ts_season_overlay != "none") sprintf("  |  Seasonal overlay: %s", ts_season_overlay) else ""
+    if (nzchar(clim_label)) paste0(clim_label, "  |  ") else "",
+    sprintf("%d casts (%d-%d m)", n_distinct(df$Station_Cast), round(min(df$Depth)), round(max(df$Depth)))
   )
 
-  caption_txt <- "Dashed contours: sigma-theta = 23.0, 24.6, 26.6 kg/m^3 (p_ref = 0 dbar). Non-exclusive envelope hits reflect multi-stage shelf-break mixing (Hsu et al. 2021)."
+  caption_txt <- "Dashed contours: \u03c3\u03b8 = 23.0, 24.6, 26.6 kg/m\u00b3 (p_ref = 0 dbar). Non-exclusive envelope overlaps reflect multi-stage shelf-break mixing (Hsu et al., 2021)."
   if (!is.null(env_metrics) && nrow(env_metrics) > 0) {
     metric_lines <- vapply(seq_len(nrow(env_metrics)), function(i) {
       r <- env_metrics[i, ]
@@ -631,33 +632,23 @@ run_plot_ts_diagram <- function(config_path) {
       if (is.finite(r$cdw_hit)) parts <- c(parts, sprintf("CDW=%d%%", round(r$cdw_hit)))
       sprintf("%s [%s]", r$Station_Cast, paste(parts, collapse = ", "))
     }, character(1))
-    msg_summary <- paste("Upstream Env. Hit Summary ->", paste(metric_lines, collapse = " | "))
-    message("[T-S] ", msg_summary)
-    mid_idx <- ceiling(length(metric_lines) / 2)
-    line1 <- paste(metric_lines[seq_len(mid_idx)], collapse = "  |  ")
-    line2 <- if (length(metric_lines) > mid_idx) paste(metric_lines[(mid_idx + 1):length(metric_lines)], collapse = "  |  ") else ""
-    caption_txt <- paste0(
-      "Upstream Envelope Hits (KU & SCSW: Depth>=50m/sig>=23; CDW: full profile):\n",
-      line1,
-      if (nzchar(line2)) paste0("\n", line2) else "",
-      "\n", caption_txt
-    )
+    message("[T-S] Upstream Env. Hit Summary -> ", paste(metric_lines, collapse = " | "))
   }
 
   out_file <- file.path(out_dir, "ts_diagram.png")
   if (enable_spiciness_panel) {
-    combined <- patchwork::wrap_plots(p_ts, p_sp, ncol = 2, widths = c(1.12, 1.0)) +
+    combined <- patchwork::wrap_plots(p_ts, p_sp, ncol = 2, widths = c(1.15, 1.0)) +
       patchwork::plot_annotation(
         title = plot_title,
         subtitle = subtitle_txt,
         caption = caption_txt,
         theme = theme(
-          plot.title = element_text(hjust = 0.5, size = 15, face = "bold"),
+          plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
           plot.subtitle = element_text(hjust = 0.5, size = 10, colour = "grey30"),
-          plot.caption = element_text(hjust = 0.5, size = 8.5, colour = "grey35", lineheight = 1.15)
+          plot.caption = element_text(hjust = 0.5, size = 8.5, colour = "grey35")
         )
       )
-    ggsave(filename = out_file, plot = combined, width = 16, height = 8.6, dpi = 220)
+    ggsave(filename = out_file, plot = combined, width = 14, height = 6.8, dpi = 300)
   } else {
     p_single <- p_ts +
       labs(title = plot_title, subtitle = subtitle_txt, caption = caption_txt) +
