@@ -23,7 +23,7 @@ A self-contained, de-identified 5-station NW→SE hydrographic transect across t
 - `ctd/N1-1.hex` + `N1-1.XMLCON` .. `N5-1.hex` + `N5-1.XMLCON`: De-identified Sea-Bird SBE 911plus raw scan files and instrument configurations.
 - `ODB-CTD15MOA-CR.docx`: Technician-style 16-column Word CR Table (`.docx`) for testing `scripts/parse_cr_table.py --year 2025`.
 - `cr_metadata.csv`: Pre-parsed CR Table metadata CSV referenced by `job_config.json`.
-- `job_config.json`: Ready-to-run pipeline configuration (`"x_axis_type": "lon"`, `max_depth: 800`, `station_envelope_mask: true`).
+- `job_config.json`: Ready-to-run pipeline configuration (`"x_axis_type": "lon"`, `max_depth: 800`, `station_envelope_mask: false`).
 
 ## Quick Run
 
