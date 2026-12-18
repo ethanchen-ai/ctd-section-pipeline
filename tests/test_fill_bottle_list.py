@@ -189,6 +189,66 @@ class TestFillBottleList(unittest.TestCase):
         # No crossing in float mode returns None
         self.assertIsNone(ws.cell(5, cols["PAR_1percent"]).value)
 
+    def test_allow_partial_skips_missing_casts_and_reports_summary(self):
+        partial_tpl = self.root / "partial_template.xlsx"
+        wb = openpyxl.load_workbook(self.template_path)
+        ws = wb.active
+        headers = [c.value for c in ws[1]]
+        for depth in (10, 40):
+            row = [None] * len(headers)
+            row[0] = 99
+            row[1] = 1
+            row[7] = depth
+            row[14] = "99D1"
+            ws.append(row)
+        wb.save(partial_tpl)
+
+        out_xlsx = self.root / "partial_filled.xlsx"
+        # Without --allow-partial, missing cast must raise KeyError
+        with self.assertRaises(KeyError):
+            fill_bottle_list.fill_bottle_workbook(
+                template_path=partial_tpl,
+                cr_csv=self.cr_csv,
+                profiles_csv=self.profiles_csv,
+                output_path=out_xlsx,
+                allow_partial=False,
+            )
+
+        buf = io.StringIO()
+        with (
+            patch.object(
+                sys,
+                "argv",
+                [
+                    "fill_bottle_list.py",
+                    "--template", str(partial_tpl),
+                    "--cr-csv", str(self.cr_csv),
+                    "--profiles-csv", str(self.profiles_csv),
+                    "--output", str(out_xlsx),
+                    "--allow-partial",
+                ],
+            ),
+            redirect_stdout(buf),
+        ):
+            fill_bottle_list.main()
+
+        summary = json.loads(buf.getvalue())
+        self.assertTrue(summary["allow_partial"])
+        self.assertEqual(summary["filled_rows"], 5)
+        self.assertEqual(summary["skipped_rows"], 2)
+        self.assertEqual(summary["matched_casts"], ["17-1", "2-1"])
+        self.assertEqual(summary["missing_casts"], ["99-1"])
+
+        out_wb = openpyxl.load_workbook(out_xlsx)
+        out_ws = out_wb.active
+        cols = {c.value: c.column for c in out_ws[1]}
+        # Existing cast filled
+        self.assertEqual(out_ws.cell(2, cols["daynight"]).value, "day")
+        # Missing cast rows (rows 7 and 8) left untouched/blank
+        self.assertIsNone(out_ws.cell(7, cols["Date"]).value)
+        self.assertIsNone(out_ws.cell(7, cols["temperature"]).value)
+        self.assertIsNone(out_ws.cell(8, cols["temperature"]).value)
+
 
 if __name__ == "__main__":
     unittest.main()

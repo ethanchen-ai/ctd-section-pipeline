@@ -700,3 +700,134 @@ class TestRunPipelineP1(unittest.TestCase):
         payload_plot = json.loads(buf_plot.getvalue().strip())
         self.assertEqual(payload_plot["warnings"], [])
         self.assertEqual(payload_plot["divand_overshoot"], {})
+
+    def test_divand_physical_violation_vs_mild_overshoot_in_json_summary(self):
+        from types import SimpleNamespace
+
+        (self.out_dir / "param_ranges.json").write_text(
+            json.dumps({
+                "temperature": {"obs_min": 18.0, "obs_max": 28.0},
+                "par": {"obs_min": 0.01, "obs_max": 500.0},
+            }),
+            encoding="utf-8",
+        )
+        diag_payload = {
+            "tolerance": 1e-6,
+            "any_overshoot": True,
+            "overshoot_params": ["temperature", "par"],
+            "any_physical_violation": True,
+            "physical_violation_params": ["par"],
+            "parameters": {
+                "temperature": {
+                    "obs_min": 18.0, "obs_max": 28.0, "fi_min": 17.5, "fi_max": 28.1,
+                    "below_obs_count": 5, "above_obs_count": 2,
+                    "overshoot_detected": True, "physical_violation": False,
+                    "severity": "mild_overshoot", "transform": "linear",
+                },
+                "par": {
+                    "obs_min": 0.01, "obs_max": 500.0, "fi_min": -0.5, "fi_max": 501.0,
+                    "below_obs_count": 3, "above_obs_count": 1,
+                    "overshoot_detected": True, "physical_violation": True,
+                    "severity": "physical_violation", "transform": "linear",
+                },
+            },
+        }
+
+        def fake_divand(cmd, **kwargs):
+            if Path(cmd[1]).name == "run_divand_section.jl":
+                for p in ("temperature", "par"):
+                    (self.out_dir / f"diva_int_{p}.csv").write_text("20.0\n", encoding="utf-8")
+                    (self.out_dir / f"diva_err_{p}.csv").write_text("0.1\n", encoding="utf-8")
+                (self.out_dir / "diva_diagnostics.json").write_text(json.dumps(diag_payload), encoding="utf-8")
+            return SimpleNamespace(returncode=0)
+
+        buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "divand", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_divand),
+            redirect_stdout(buf),
+        ):
+            run_pipeline.main()
+
+        payload = json.loads(buf.getvalue().strip())
+        self.assertEqual(payload["divand_overshoot"]["temperature"]["severity"], "mild_overshoot")
+        self.assertFalse(payload["divand_overshoot"]["temperature"]["physical_violation"])
+        self.assertEqual(payload["divand_overshoot"]["par"]["severity"], "physical_violation")
+        self.assertTrue(payload["divand_overshoot"]["par"]["physical_violation"])
+        self.assertTrue(any("mild_overshoot" in w and "temperature" in w for w in payload["warnings"]))
+        self.assertTrue(any("physical_violation" in w and "par" in w for w in payload["warnings"]))
+
+    def test_bottle_list_xlsx_auto_extraction_and_config_hash(self):
+        import csv
+        import openpyxl
+        from types import SimpleNamespace
+
+        cr_csv = self.root / "cr_meta.csv"
+        with cr_csv.open("w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["Station", "Cast", "Station_Cast", "Date", "Latitude", "Longitude", "Bottom_Depth", "Start_Time", "End_Time"])
+            w.writerow(["1", "1", "1-1", "2026-06-01", "25.75", "121.00", "85", "0800", "0820"])
+            w.writerow(["2", "1", "2-1", "2026-06-01", "25.50", "121.50", "125", "1000", "1020"])
+            w.writerow(["3", "1", "3-1", "2026-06-01", "25.25", "122.25", "700", "1200", "1230"])
+
+        bl_xlsx = self.root / "bottle_list.xlsx"
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.append(["station_cast", "Depth"])
+        ws.append(["1-1", 5])
+        ws.append(["1-1", 50])
+        ws.append(["2-1", 25])
+        ws.append(["3-1", 100])
+        ws.append(["99-1", 10])
+        wb.save(bl_xlsx)
+
+        (self.out_dir / "param_ranges.json").write_text(
+            json.dumps({"temperature": {"obs_min": 10, "obs_max": 30}}),
+            encoding="utf-8",
+        )
+        cfg_obj = {
+            "output_dir": str(self.out_dir),
+            "cr_table_csv": str(cr_csv),
+            "bottle_list_xlsx": str(bl_xlsx),
+            "selected_casts": ["1-1", "3-1"],
+            "selected_params": ["temperature"],
+            "x_axis_type": "dist",
+        }
+        cfg_path = self.root / "job_dist.json"
+        cfg_path.write_text(json.dumps(cfg_obj), encoding="utf-8")
+
+        h_before = run_pipeline.compute_config_hash(cfg_obj)
+        seen_bp_path: list[str] = []
+
+        def fake_plot(cmd, **kwargs):
+            if Path(cmd[1]).name == "plot_ctd_section.R":
+                rcfg = json.loads((self.out_dir / "resolved_config.json").read_text(encoding="utf-8"))
+                seen_bp_path.append(rcfg.get("bottle_points_csv", ""))
+                (self.out_dir / "section_temperature.png").write_bytes(b"png")
+            return SimpleNamespace(returncode=0)
+
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(cfg_path), "--step", "plot", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_plot),
+            redirect_stdout(io.StringIO()),
+        ):
+            run_pipeline.main()
+
+        bp_csv = self.out_dir / "bottle_points.csv"
+        self.assertTrue(bp_csv.is_file())
+        raw_bytes = bp_csv.read_bytes()
+        self.assertFalse(raw_bytes.startswith(b"\xef\xbb\xbf"))
+        rows = list(csv.DictReader(raw_bytes.decode("utf-8").splitlines()))
+        self.assertEqual([r["Station_Cast"] for r in rows], ["1-1", "1-1", "3-1"])
+        self.assertEqual(float(rows[0]["X_Coord"]), 0.0)
+        expected_km = round(run_pipeline._haversine_km(121.00, 25.75, 122.25, 25.25), 3)
+        self.assertAlmostEqual(float(rows[2]["X_Coord"]), expected_km, places=3)
+        self.assertEqual(Path(seen_bp_path[0]), bp_csv)
+
+        # Updating bottle_list_xlsx must change compute_config_hash
+        ws.append(["3-1", 200])
+        wb.save(bl_xlsx)
+        h_after = run_pipeline.compute_config_hash(cfg_obj)
+        self.assertNotEqual(h_before, h_after)

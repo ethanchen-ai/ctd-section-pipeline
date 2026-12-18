@@ -99,6 +99,15 @@ python scripts/run_pipeline.py --config ./job_config.json
 - **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
 - **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
 
+> **進階功能**：`run_divand_section.jl` 對 `par` 與 `fluorescence` 自動採用對數空間變分內插並於 `diva_diagnostics.json` 區分 `physical_violation` 與 `mild_overshoot`；`job_config.json` 支援 `bottle_list_xlsx` 於 `plot` 前自動擷取 `bottle_points.csv`；`scripts/fill_bottle_list.py --allow-partial` 支援航次尚未全數採樣完成時僅填入已存在測站。
+
+### 公開範例資料集（ODB `ctd15moa` 北台灣陸棚至黑潮斷面）
+
+專案內附以國科會海洋學門資料庫（ODB）`ctd15moa` 公開網格資料製作的 5 站 `.hex` + `.XMLCON` 範例（[`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md)）：
+```bash
+python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary
+```
+
 ---
 
 ### 進階技巧
