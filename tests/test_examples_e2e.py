@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
@@ -32,22 +33,40 @@ def _resolve_binary(name: str, env_var: str) -> str | None:
 
 def _resolve_datcnv() -> str | None:
     candidates: list[Path] = []
-    sbe_dir = os.environ.get("SBE_CLI_DIR", "").strip()
-    if sbe_dir:
-        candidates.append(Path(sbe_dir) / "DatCnvW.exe")
-    which_hit = shutil.which("DatCnvW.exe")
-    if which_hit:
-        candidates.append(Path(which_hit))
+    for env_var in ("SEABIRD_DIR", "SBE_CLI_DIR"):
+        env_dir = os.environ.get(env_var, "").strip()
+        if env_dir:
+            candidates.append(Path(env_dir) / "DatCnvW.exe")
     candidates.extend(
         [
             Path(r"C:\Program Files (x86)\Sea-Bird\SBEDataProcessing-Win32\DatCnvW.exe"),
             Path(r"C:\Program Files\Sea-Bird\SBEDataProcessing-Win32\DatCnvW.exe"),
         ]
     )
+    which_hit = shutil.which("DatCnvW.exe")
+    if which_hit:
+        candidates.append(Path(which_hit))
     for path in candidates:
         if path.is_file():
             return str(path.resolve())
     return None
+
+
+def _build_example_job_config(
+    cr_table_csv: Path,
+    out_dir: Path,
+    datcnv_bin: str | None,
+    selected_casts: list[str] | None = None,
+) -> dict:
+    cfg = json.loads((EXAMPLES_DIR / "job_config.json").read_text(encoding="utf-8"))
+    cfg["cr_table_csv"] = str(cr_table_csv)
+    cfg["ctd_dir"] = str(EXAMPLES_DIR / "ctd")
+    cfg["output_dir"] = str(out_dir)
+    if datcnv_bin:
+        cfg["sbe_cli_dir"] = str(Path(datcnv_bin).parent)
+    if selected_casts is not None:
+        cfg["selected_casts"] = selected_casts
+    return cfg
 
 
 _DATCNV_BIN = _resolve_datcnv()
@@ -168,11 +187,8 @@ class TestExamplesE2E(unittest.TestCase):
                 msg=f"parse_cr_table failed:\n{parse_res.stdout}\n{parse_res.stderr}",
             )
 
-            cfg = json.loads((EXAMPLES_DIR / "job_config.json").read_text(encoding="utf-8"))
             out_dir = tmp_path / "output"
-            cfg["cr_table_csv"] = str(parsed_csv)
-            cfg["ctd_dir"] = str(EXAMPLES_DIR / "ctd")
-            cfg["output_dir"] = str(out_dir)
+            cfg = _build_example_job_config(parsed_csv, out_dir, _DATCNV_BIN)
             cfg_path = tmp_path / "job_config.json"
             cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
@@ -270,11 +286,12 @@ class TestExamplesE2E(unittest.TestCase):
     def test_examples_pipeline_fails_on_missing_cast(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
-            cfg = json.loads((EXAMPLES_DIR / "job_config.json").read_text(encoding="utf-8"))
-            cfg["cr_table_csv"] = str(EXAMPLES_DIR / "cr_metadata.csv")
-            cfg["ctd_dir"] = str(EXAMPLES_DIR / "ctd")
-            cfg["output_dir"] = str(tmp_path / "output")
-            cfg["selected_casts"] = ["N1-1", "NONEXISTENT-99"]
+            cfg = _build_example_job_config(
+                EXAMPLES_DIR / "cr_metadata.csv",
+                tmp_path / "output",
+                _DATCNV_BIN,
+                selected_casts=["N1-1", "NONEXISTENT-99"],
+            )
             cfg_path = tmp_path / "job_config_missing_cast.json"
             cfg_path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
 
@@ -301,6 +318,39 @@ class TestExamplesE2E(unittest.TestCase):
             self.assertEqual(summary.get("failed_step"), "cnv")
             log_tail = "\n".join(summary["steps"][0].get("log_tail", []))
             self.assertIn("NONEXISTENT-99", log_tail)
+
+    def test_resolve_datcnv_precedence_and_config_sbe_cli_dir(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_path = Path(tmp_dir)
+            seabird_dir = tmp_path / "seabird_custom"
+            sbe_cli_dir = tmp_path / "sbe_cli_custom"
+            path_dir = tmp_path / "path_custom"
+            for d in (seabird_dir, sbe_cli_dir, path_dir):
+                d.mkdir()
+                (d / "DatCnvW.exe").write_bytes(b"stub")
+
+            with mock.patch.dict(
+                os.environ,
+                {"SEABIRD_DIR": str(seabird_dir), "SBE_CLI_DIR": str(sbe_cli_dir)},
+                clear=False,
+            ), mock.patch.object(shutil, "which", return_value=str(path_dir / "DatCnvW.exe")):
+                resolved = _resolve_datcnv()
+                self.assertEqual(resolved, str((seabird_dir / "DatCnvW.exe").resolve()))
+
+            with mock.patch.dict(
+                os.environ,
+                {"SEABIRD_DIR": "", "SBE_CLI_DIR": str(sbe_cli_dir)},
+                clear=False,
+            ), mock.patch.object(shutil, "which", return_value=str(path_dir / "DatCnvW.exe")):
+                resolved = _resolve_datcnv()
+                self.assertEqual(resolved, str((sbe_cli_dir / "DatCnvW.exe").resolve()))
+
+            cfg = _build_example_job_config(
+                EXAMPLES_DIR / "cr_metadata.csv",
+                tmp_path / "output",
+                resolved,
+            )
+            self.assertEqual(cfg["sbe_cli_dir"], str(sbe_cli_dir.resolve()))
 
 
 if __name__ == "__main__":
