@@ -64,14 +64,14 @@ Rscript "SKILL_DIR/scripts/process_ctd_cnv.R" --config "<work_dir>/job_config.js
 Rscript "SKILL_DIR/scripts/ensure_julia_divand.R"
 julia "SKILL_DIR/scripts/run_divand_section.jl" "<output_dir>"
 ```
-- Outputs background-centered interpolated grids `diva_int_<param>.csv`, CPME error matrices `diva_err_<param>.csv`, and `diva_diagnostics.json` (overshoot check comparing finite water cells against `[obs_min, obs_max]`; warnings surface in `run_pipeline.py --json-summary`).
+- Outputs background-centered interpolated grids `diva_int_<param>.csv`, CPME error matrices `diva_err_<param>.csv`, and `diva_diagnostics.json` (uses `log(v + delta)` transform for non-negative `par` and `fluorescence` to prevent negative overshoot, classifies `severity` as `physical_violation`, `mild_overshoot`, or `ok`, and records `"transform": "log" | "linear"`; warnings surface in `run_pipeline.py --json-summary`).
 
 ### 3. ODV Section Plotting & Delivery
 ```powershell
 Rscript "SKILL_DIR/scripts/plot_ctd_section.R" --config "<work_dir>/job_config.json"
 ```
 - Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with GEBCO bathymetry masking, CPME masking, cast trajectory lines, and locale-safe `plotmath` degree symbols.
-- Optional config keys: `combined_ncol` (grid columns, default `min(3, n_panels)`), `plot_title` (overall combined title), `show_par_1percent` (default `true`; overlays a black dashed 1% surface PAR euphotic depth line on the PAR panel), `bottle_points_csv` (validated for `X_Coord` and `Depth` columns), `station_envelope_mask` (default `false`; when `true`, masks grid cells deeper than the linearly interpolated per-station max observed depth plus `1 m`), `depth_tick_by` (adaptive default: `5`/`10` for `< 50 m`, `25` for `50-200 m`, `50` for `200-500 m`, and 1-2-5 multiples `100`/`200`/`500`+ aiming for ~5-10 ticks above `500 m`), `station_label_color` (default `"#b91c1c"`), and `x_decimals` (optional fixed X-axis decimal places, e.g. `2` for `lon`).
+- Optional config keys: `combined_ncol` (grid columns, default `min(3, n_panels)`), `plot_title` (overall combined title), `show_par_1percent` (default `true`; overlays a black dashed 1% surface PAR euphotic depth line on the PAR panel), `bottle_points_csv` (validated for `X_Coord` and `Depth` columns), `bottle_list_xlsx` (if set and `bottle_points_csv` is absent/empty, `run_pipeline.py` auto-extracts `<output_dir>/bottle_points.csv` for `selected_casts` across `lon`/`lat`/`dist`), `station_envelope_mask` (default `false`; when `true`, masks grid cells deeper than the linearly interpolated per-station max observed depth plus `1 m`), `depth_tick_by` (adaptive default: `5`/`10` for `< 50 m`, `25` for `50-200 m`, `50` for `200-500 m`, and 1-2-5 multiples `100`/`200`/`500`+ aiming for ~5-10 ticks above `500 m`), `station_label_color` (default `"#b91c1c"`), and `x_decimals` (optional fixed X-axis decimal places, e.g. `2` for `lon`).
 - Summarize outputs using [`templates/report_template.md`](./templates/report_template.md) and display the generated images.
 
 ### 4. Optional Cruise Bottle-List Workbook Filling
@@ -83,7 +83,14 @@ python "SKILL_DIR/scripts/fill_bottle_list.py" `
   --output "<output_dir>/bottle_list_filled.xlsx"
 ```
 - Defaults: `--time-field end`, `--tz-offset 8`, `--mld-method dt02` (de Boyer Montégut et al. 2004 `MLD_DT02`, shallowest depth `z > 10 m` with `|T(z) - T(10 m)| >= 0.2 °C`), `--par1-mode round`, `--day-hours 6-18`, and `Layer` left blank unless `--fill-layer` is explicitly passed.
+- Pass `--allow-partial` to fill only rows whose `station_cast` exists in both `cr_metadata.csv` and `ctd_1m_profiles.csv`, leaving missing casts untouched/blank and reporting `filled_rows`, `skipped_rows`, `matched_casts`, and `missing_casts`.
 - Pass `--export-bottle-points <csv>` (optionally scoped with `--bottle-points-casts 4-3,3-5,...`) to generate `bottle_points_csv` directly for `plot_ctd_section.R`.
+
+### Public Demo Dataset
+Try the self-contained Northern Taiwan Shelf-to-Kuroshio ODB `ctd15moa` `.hex` + `.XMLCON` example at [`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md):
+```powershell
+python "SKILL_DIR/scripts/run_pipeline.py" --config "SKILL_DIR/examples/odb_ctd15moa/job_config.json" --step all --json-summary
+```
 
 ### Master CLI (One-Command Runner)
 To run all steps, a single step (`all`, `bathy`, `cnv`, `divand`, `plot`), or resume from a failed step (`--from <step>`):

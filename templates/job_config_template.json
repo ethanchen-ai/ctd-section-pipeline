@@ -26,6 +26,7 @@
   "cpme_limit": 0.35,
   "gebco_tif": "<選填: 本地 GEBCO_2023 地形 GeoTIFF/NetCDF 路徑，未填則自動下載>",
   "bottle_points_csv": "<選填: 採樣瓶/水層點位 CSV，需包含 X_Coord 與 Depth 欄位>",
+  "bottle_list_xlsx": "<選填: 採樣瓶 Excel (.xlsx)，若未設定 bottle_points_csv 將於 plot 前自動擷取 bottle_points.csv>",
   "combined_ncol": 3,
   "plot_title": "",
   "show_par_1percent": true,
