@@ -686,6 +686,45 @@ cat("PARITY_OK\\n")
         self.assertIn("找不到上游水團參考檔", res_missing.stdout + res_missing.stderr)
         self.assertTrue(ts_png.is_file())
 
+        # 4. Custom water_mass names + single-panel mode with inset map + generic fallback title
+        custom_ref = self.out_dir / "custom_wm_ref.csv"
+        custom_ref.write_text(
+            "water_mass,station_id,lon,lat,depth,temperature,salinity\n"
+            "Custom_Water_A,A1,121.0,25.0,5,28.5,34.3\n"
+            "Custom_Water_A,A1,121.0,25.0,150,20.5,34.85\n"
+            "Custom_Water_A,A2,121.2,25.1,5,28.2,34.2\n"
+            "Custom_Water_A,A2,121.2,25.1,150,20.2,34.80\n"
+            "Custom_Water_B,B1,120.5,24.8,5,27.0,33.7\n"
+            "Custom_Water_B,B1,120.5,24.8,60,24.0,34.1\n"
+            "Custom_Water_B,B2,120.6,24.9,5,26.8,33.6\n"
+            "Custom_Water_B,B2,120.6,24.9,60,23.8,34.0\n",
+            encoding="utf-8",
+        )
+        ts_png.unlink()
+        cfg_custom = self.out_dir / "job_ts_custom_wm.json"
+        cfg_custom.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_water_masses": "ne_taiwan_kuroshio",
+                "ts_upstream_envelope": True,
+                "ts_upstream_ref_csv": str(custom_ref),
+                "enable_spiciness_panel": False,
+            }),
+            encoding="utf-8",
+        )
+        res_custom = subprocess.run(
+            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_custom)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_custom.returncode, 0, msg=res_custom.stderr)
+        self.assertTrue(ts_png.is_file())
+        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
 
 if __name__ == "__main__":
     unittest.main()

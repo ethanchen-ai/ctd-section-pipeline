@@ -403,6 +403,14 @@ run_plot_ts_diagram <- function(config_path) {
     "TSWW" = "TSWW (Taiwan Strait)",
     "CCW_CDW" = "CCW/CDW (Min-Zhe Coast)"
   )
+  if (!is.null(upstream_env) && nrow(upstream_env$stats) > 0) {
+    extra_wms <- setdiff(unique(upstream_env$stats$water_mass), names(wm_palette))
+    if (length(extra_wms) > 0) {
+      extra_cols <- setNames(scales::hue_pal()(length(extra_wms)), extra_wms)
+      wm_palette <- c(wm_palette, extra_cols)
+      wm_labels <- c(wm_labels, setNames(extra_wms, extra_wms))
+    }
+  }
 
   # Axis limits for Panel A (keep 5 stations wide while showing SCSW & CDW envelopes clearly)
   s_rng <- range(df$salinity, na.rm = TRUE)
@@ -685,8 +693,10 @@ run_plot_ts_diagram <- function(config_path) {
     trimws(cfg$ts_plot_title)
   } else if (!is.null(cfg$plot_title) && nzchar(trimws(cfg$plot_title))) {
     paste0(trimws(cfg$plot_title), " — T-S & Spiciness")
+  } else if (enable_spiciness_panel) {
+    "T-S & Spiciness Diagram"
   } else {
-    "The Southern East China Sea T-S Diagram"
+    "T-S Diagram"
   }
 
   cfg_blob <- paste(c(cfg$ctd_dir, cfg$cr_table_csv, cfg$plot_title, config_path), collapse = " ")
@@ -716,14 +726,13 @@ run_plot_ts_diagram <- function(config_path) {
     message("[T-S] Upstream Env. Hit Summary -> ", paste(metric_lines, collapse = " | "))
   }
 
-  p_ts_final <- if (!is.null(p_inset)) {
-    p_ts + patchwork::inset_element(p_inset, left = 0.015, bottom = 0.015, right = 0.41, top = 0.43, align_to = "panel")
-  } else {
-    p_ts
-  }
-
   out_file <- file.path(out_dir, "ts_diagram.png")
   if (enable_spiciness_panel) {
+    p_ts_final <- if (!is.null(p_inset)) {
+      p_ts + patchwork::inset_element(p_inset, left = 0.015, bottom = 0.015, right = 0.41, top = 0.43, align_to = "panel")
+    } else {
+      p_ts
+    }
     combined <- patchwork::wrap_plots(p_ts_final, p_sp, ncol = 2, widths = c(1.15, 1.0)) +
       patchwork::plot_annotation(
         title = plot_title,
@@ -735,12 +744,17 @@ run_plot_ts_diagram <- function(config_path) {
       )
     ggsave(filename = out_file, plot = combined, width = 14, height = 6.6, dpi = 300)
   } else {
-    p_single <- p_ts_final +
+    p_single_base <- p_ts +
       labs(title = plot_title, subtitle = subtitle_txt) +
       theme(
         plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
         plot.subtitle = element_text(hjust = 0.5, size = 10, colour = "grey30")
       )
+    p_single <- if (!is.null(p_inset)) {
+      p_single_base + patchwork::inset_element(p_inset, left = 0.015, bottom = 0.015, right = 0.41, top = 0.43, align_to = "panel")
+    } else {
+      p_single_base
+    }
     ggsave(filename = out_file, plot = p_single, width = 11, height = 8, dpi = 300)
   }
   message("[T-S] 已輸出 T-S 圖: ", out_file)
