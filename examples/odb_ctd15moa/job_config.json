@@ -15,7 +15,7 @@
     "sigmaTheta"
   ],
   "section_mode": "spatial",
-  "x_axis_type": "dist",
+  "x_axis_type": "lon",
   "max_depth": 800,
   "force_hex": true,
   "grid_nx": 250,
