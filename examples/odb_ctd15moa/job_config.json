@@ -20,7 +20,7 @@
   "force_hex": true,
   "grid_nx": 250,
   "grid_ny": 250,
-  "cpme_limit": 0.35,
+  "cpme_limit": 0.55,
   "combined_ncol": 3,
   "plot_title": "Northern Taiwan Shelf to Kuroshio (ODB ctd15moa Climatology)",
   "station_envelope_mask": true
