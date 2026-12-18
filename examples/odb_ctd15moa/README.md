@@ -7,7 +7,7 @@ A self-contained, de-identified 5-station NW→SE hydrographic transect across t
 - **Source:** Ocean Data Bank (ODB) `ctd15moa` (0.25° × 0.25° gridded CTD climatology, Summer Climatology `time_period = 15`, Jun–Aug)
 - **URL:** https://www.odb.ntu.edu.tw/ctd/ctd15moa/
 - **Citation:** Ocean Data Bank, National Science and Technology Council (https://www.odb.ntu.edu.tw/)
-- **Circulation & Multi-Stage Mixing Context:** Summer upstream reference envelopes in `references/ne_taiwan_upstream_summer_ts.csv` follow the SW-monsoon circulation (`Kuroshio` east of Taiwan 22.0–23.5°N; `SCSW` at the southern Taiwan Strait / northern SCS 22.0°N, 119.0–119.75°E feeding TSWW northward; `CDW` at the Yangtze plume 30.5–31.75°N). Non-exclusive envelope overlaps on the shelf/slope reflect multi-stage frontal mixing (Hsu et al., 2021, *JGR: Oceans*, `10.1029/2021JC017373`).
+- **Circulation & Multi-Stage Mixing Context:** Summer upstream reference envelopes in `references/ne_taiwan_upstream_summer_ts.csv` follow the SW-monsoon circulation (`Kuroshio` east of Taiwan 22.0–23.5°N, 122.0–122.25°E; `TSW` northern Taiwan Strait outflow 24.50–25.00°N, 120.00–120.50°E; conditional `CDW` Yangtze plume 30.5–31.75°N, plotted only when min observed salinity < 33.2 psu). Regional frontal mixing context follows Hsu et al. (2021, *JGR: Oceans*, `10.1029/2021JC017373`).
 
 ## Transect Stations (NW → SE, Equidistant $\Delta\text{lon}=+0.50^\circ$, $\Delta\text{lat}=-0.25^\circ$, ~57.3 km/step)
 

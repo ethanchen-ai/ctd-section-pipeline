@@ -29,6 +29,7 @@
   "bottle_list_xlsx": "<選填: 採樣瓶 Excel (.xlsx)，若未設定 bottle_points_csv 將於 plot 前自動擷取 bottle_points.csv>",
   "combined_ncol": 3,
   "plot_title": "",
+  "ts_plot_title": "",
   "show_par_1percent": true,
   "station_envelope_mask": false,
   "depth_tick_by": 25,

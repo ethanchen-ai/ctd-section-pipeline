@@ -98,7 +98,7 @@ python scripts/run_pipeline.py --config ./job_config.json
 執行完成後，打開 `./cruise_data/output/` 資料夾查看成果圖表：
 - **`section_ALL_combined.png`**：所有選定參數的出版級合併大圖（包含溫、鹽、螢光、溶氧等）。
 - **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
-- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.R` 產出 T–S 多水團上游包絡線（`Kuroshio` / `SCSW` / `CDW`）與等密度面辣度（$\pi$ vs. $\sigma_\theta$）雙面板驗證圖（可透過 `enable_ts_diagram`、`ts_water_masses`、`ts_season_overlay`、`ts_upstream_envelope`、`ts_upstream_ref_csv`、`enable_spiciness_panel` 設定）。
+- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.R` 產出 T–S 多水團上游包絡線與等密度面辣度（$\pi$ vs. $\sigma_\theta$）雙面板圖（若環境具 `sf`/`rnaturalearth` 亦自動附位置小地圖；完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。
 - **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
 
 > **進階功能**：`run_divand_section.jl` 對 `par` 與 `fluorescence` 自動採用對數空間變分內插並於 `diva_diagnostics.json` 區分 `physical_violation` 與 `mild_overshoot`；`job_config.json` 支援 `bottle_list_xlsx` 於 `plot` 前自動擷取 `bottle_points.csv`；`scripts/fill_bottle_list.py --allow-partial` 支援航次尚未全數採樣完成時僅填入已存在測站。
