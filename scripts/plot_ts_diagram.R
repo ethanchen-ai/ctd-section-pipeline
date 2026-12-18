@@ -209,7 +209,8 @@ compute_multi_wm_metrics <- function(df, env_stats) {
     out_rows[[stn]] <- data.frame(
       Station_Cast = stn,
       kuro_hit = if ("Kuroshio" %in% names(wm_hits)) wm_hits[["Kuroshio"]] else NA_real_,
-      scsw_hit = if ("SCSW" %in% names(wm_hits)) wm_hits[["SCSW"]] else if ("TSWW" %in% names(wm_hits)) wm_hits[["TSWW"]] else NA_real_,
+      scsw_hit = if ("TSW" %in% names(wm_hits)) wm_hits[["TSW"]] else if ("SCSW" %in% names(wm_hits)) wm_hits[["SCSW"]] else if ("TSWW" %in% names(wm_hits)) wm_hits[["TSWW"]] else NA_real_,
+      scsw_label = if ("TSW" %in% names(wm_hits)) "TSW" else if ("SCSW" %in% names(wm_hits)) "SCSW" else "TSWW",
       cdw_hit = if ("CDW" %in% names(wm_hits)) wm_hits[["CDW"]] else if ("CCW_CDW" %in% names(wm_hits)) wm_hits[["CCW_CDW"]] else NA_real_,
       kuro_ds = kuro_ds,
       kuro_dpi = kuro_dpi,
@@ -361,6 +362,7 @@ run_plot_ts_diagram <- function(config_path) {
 
   wm_palette <- c(
     "Kuroshio" = "#1d4ed8",
+    "TSW" = "#ea580c",
     "SCSW" = "#ea580c",
     "CDW" = "#059669",
     "TSWW" = "#ea580c",
@@ -368,6 +370,7 @@ run_plot_ts_diagram <- function(config_path) {
   )
   wm_labels <- c(
     "Kuroshio" = "Kuroshio (E. Taiwan)",
+    "TSW" = "TSW (N. Taiwan Strait)",
     "SCSW" = "SCSW (S. Taiwan Strait)",
     "CDW" = "CDW (Yangtze Plume)",
     "TSWW" = "TSWW (Taiwan Strait)",
@@ -533,10 +536,12 @@ run_plot_ts_diagram <- function(config_path) {
     for (i in seq_len(nrow(env_metrics))) {
       r <- env_metrics[i, ]
       if (is.finite(r$kuro_dpi)) {
-        stn_leg_labels[r$Station_Cast] <- sprintf("%s (KU %d%%, \u0394\u03c0 %+.2f)", r$Station_Cast, round(r$kuro_hit), r$kuro_dpi)
+        tsw_part <- if (is.finite(r$scsw_hit)) sprintf(", %s %d%%", r$scsw_label, round(r$scsw_hit)) else ""
+        stn_leg_labels[r$Station_Cast] <- sprintf("%s (KU %d%%%s, \u0394\u03c0 %+.2f)", r$Station_Cast, round(r$kuro_hit), tsw_part, r$kuro_dpi)
       } else if (is.finite(r$cdw_hit) || is.finite(r$scsw_hit)) {
-        stn_leg_labels[r$Station_Cast] <- sprintf("%s (SCSW %s%%)",
+        stn_leg_labels[r$Station_Cast] <- sprintf("%s (%s %s%%)",
                                                   r$Station_Cast,
+                                                  r$scsw_label,
                                                   ifelse(is.finite(r$scsw_hit), round(r$scsw_hit), "-"))
       }
     }
@@ -628,7 +633,7 @@ run_plot_ts_diagram <- function(config_path) {
       r <- env_metrics[i, ]
       parts <- c()
       if (is.finite(r$kuro_hit)) parts <- c(parts, sprintf("KU=%d%% (dS=%+.2f, dPi=%+.2f)", round(r$kuro_hit), r$kuro_ds, r$kuro_dpi))
-      if (is.finite(r$scsw_hit)) parts <- c(parts, sprintf("SCSW=%d%%", round(r$scsw_hit)))
+      if (is.finite(r$scsw_hit)) parts <- c(parts, sprintf("%s=%d%%", r$scsw_label, round(r$scsw_hit)))
       if (is.finite(r$cdw_hit)) parts <- c(parts, sprintf("CDW=%d%%", round(r$cdw_hit)))
       sprintf("%s [%s]", r$Station_Cast, paste(parts, collapse = ", "))
     }, character(1))
