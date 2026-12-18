@@ -130,6 +130,11 @@ build_upstream_envelopes <- function(ref_path) {
     interp_all <- bind_rows(interp_list) %>% filter(is.finite(salinity), is.finite(temperature), is.finite(spice))
     if (nrow(interp_all) < 4) next
 
+    smooth_vec <- function(x, y, bw = 0.12) {
+      if (length(x) < 5 || diff(range(x)) <= 0) return(y)
+      ksmooth(x, y, kernel = "normal", bandwidth = bw, x.points = x)$y
+    }
+
     env_stats <- interp_all %>%
       group_by(sigma_theta) %>%
       summarise(
@@ -142,7 +147,15 @@ build_upstream_envelopes <- function(ref_path) {
         .groups = "drop"
       ) %>%
       arrange(sigma_theta) %>%
-      mutate(water_mass = wm)
+      mutate(
+        S_min = smooth_vec(sigma_theta, S_min),
+        T_min = smooth_vec(sigma_theta, T_min),
+        S_max = smooth_vec(sigma_theta, S_max),
+        T_max = smooth_vec(sigma_theta, T_max),
+        pi_min = smooth_vec(sigma_theta, pi_min),
+        pi_max = smooth_vec(sigma_theta, pi_max),
+        water_mass = wm
+      )
 
     stats_list[[wm]] <- env_stats
     ts_poly_list[[wm]] <- bind_rows(
@@ -473,21 +486,6 @@ run_plot_ts_diagram <- function(config_path) {
     }
   }
 
-  obs_ext <- bind_rows(extrema$smax, extrema$smin)
-  if (!is.null(obs_ext) && nrow(obs_ext) > 0) {
-    p_ts <- p_ts +
-      geom_point(data = obs_ext, aes(x = salinity, y = temperature, shape = kind),
-                 size = 3.2, fill = "#dc2626", colour = "black", stroke = 0.75, inherit.aes = FALSE) +
-      scale_shape_manual(name = NULL, values = c("Observed Smax" = 24, "Observed Smin" = 25), guide = "none") +
-      ggrepel::geom_text_repel(
-        data = obs_ext, aes(x = salinity, y = temperature, label = label),
-        size = 2.8, fontface = "bold", colour = "#991b1b",
-        bg.color = "white", bg.r = 0.12,
-        box.padding = 0.45, point.padding = 0.3, min.segment.length = 0,
-        segment.colour = "#991b1b", segment.size = 0.35, seed = 42, inherit.aes = FALSE
-      )
-  }
-
   p_ts <- p_ts +
     ggrepel::geom_label_repel(
       data = stn_labels, aes(x = salinity, y = temperature, label = Station_Cast),
@@ -627,7 +625,7 @@ run_plot_ts_diagram <- function(config_path) {
     sprintf("%d casts (%d-%d m)", n_distinct(df$Station_Cast), round(min(df$Depth)), round(max(df$Depth)))
   )
 
-  caption_txt <- "Dashed contours: \u03c3\u03b8 = 23.0, 24.6, 26.6 kg/m\u00b3 (p_ref = 0 dbar). Non-exclusive envelope overlaps reflect multi-stage shelf-break mixing (Hsu et al., 2021)."
+  caption_txt <- "Dashed contours: \u03c3\u03b8 = 23.0, 24.6, 26.6 kg/m\u00b3 (p_ref = 0 dbar)."
   if (!is.null(env_metrics) && nrow(env_metrics) > 0) {
     metric_lines <- vapply(seq_len(nrow(env_metrics)), function(i) {
       r <- env_metrics[i, ]
