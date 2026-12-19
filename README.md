@@ -40,15 +40,17 @@ Create a folder (for example `./cruise_data`) containing:
 python scripts/run_pipeline.py --config ./job_config.json
 ```
 
-Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, and per-parameter `section_<param>.png`). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
+Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, per-parameter `section_<param>.png`, and dual-panel `ts_diagram.png` via `scripts/plot_ts_diagram.R` combining T–S upstream envelopes, Isopycnal Spiciness $\pi$ vs. $\sigma_\theta$, and an automatic location inset map when `sf`/`rnaturalearth` are available; see [`templates/job_config_template.json`](./templates/job_config_template.json) for config keys and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for end-member details). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
 
-### Public Demo Dataset (ODB `ctd15moa`)
+### Public Demo Dataset (ODB `ctd15moa` Summer Climatology)
 
-A de-identified 5-station Northern Taiwan Shelf-to-Kuroshio `.hex` + `.XMLCON` demo dataset derived from Ocean Data Bank `ctd15moa` is included under [`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md):
+A de-identified 5-station Northern Taiwan Shelf-to-Kuroshio `.hex` + `.XMLCON` demo dataset derived from Ocean Data Bank `ctd15moa` Summer Climatology (`time_period = 15`, Jun–Aug) is included under [`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md):
 
 ```bash
 python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary
 ```
+
+Note: This demo includes only a small local subset (5 stations and a few upstream reference grid points); download the full dataset from ODB (https://www.odb.ntu.edu.tw/ctd/ctd15moa/). Citation: Ocean Data Bank, National Science and Technology Council (https://www.odb.ntu.edu.tw/), DOI: https://doi.org/10.5281/zenodo.7512112.
 
 To re-render plots without re-running CTD conversion or `DIVAnd`:
 

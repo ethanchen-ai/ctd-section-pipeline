@@ -831,3 +831,80 @@ class TestRunPipelineP1(unittest.TestCase):
         wb.save(bl_xlsx)
         h_after = run_pipeline.compute_config_hash(cfg_obj)
         self.assertNotEqual(h_before, h_after)
+
+    def test_ts_diagram_verification_and_step_execution(self):
+        from types import SimpleNamespace
+
+        (self.out_dir / "param_ranges.json").write_text(
+            json.dumps({"temperature": {"obs_min": 15, "obs_max": 27}, "salinity": {"obs_min": 33.6, "obs_max": 34.8}}),
+            encoding="utf-8",
+        )
+        (self.out_dir / "ctd_1m_profiles.csv").write_text(
+            "Station_Cast,Depth,temperature,salinity\n"
+            "N5-1,1,27.0,34.4\n"
+            "N5-1,150,20.9,34.85\n",
+            encoding="utf-8",
+        )
+        (self.out_dir / "section_temperature.png").write_bytes(b"png")
+        (self.out_dir / "section_salinity.png").write_bytes(b"png")
+        (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
+
+        # Missing ts_diagram.png should fail when enable_ts_diagram is enabled and T+S exist
+        with self.assertRaises(run_pipeline.OutputVerificationError):
+            run_pipeline.verify_step_outputs("plot", self.out_dir, ["temperature", "salinity"])
+
+        # Disabled enable_ts_diagram should pass without ts_diagram.png
+        self.assertFalse(run_pipeline.should_generate_ts_diagram(self.out_dir, ["temperature", "salinity"], enable_ts_diagram=False))
+        verified_disabled = run_pipeline.verify_step_outputs("plot", self.out_dir, ["temperature", "salinity"], enable_ts_diagram=False)
+        self.assertEqual(len(verified_disabled), 3)
+
+        # Enabled via main(): plot_ctd_section.R and plot_ts_diagram.R are both invoked
+        cfg_path = self.root / "job_ts.json"
+        cfg_path.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "enable_ts_diagram": True,
+                "ts_water_masses": "ne_taiwan_kuroshio",
+                "ts_season_overlay": "both",
+                "ts_upstream_envelope": True,
+                "enable_spiciness_panel": True,
+            }),
+            encoding="utf-8",
+        )
+        called_scripts: list[str] = []
+
+        def fake_plot(cmd, **kwargs):
+            name = Path(cmd[1]).name
+            called_scripts.append(name)
+            if name == "plot_ctd_section.R":
+                (self.out_dir / "section_temperature.png").write_bytes(b"png")
+                (self.out_dir / "section_salinity.png").write_bytes(b"png")
+                (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
+            elif name == "plot_ts_diagram.R":
+                (self.out_dir / "ts_diagram.png").write_bytes(b"png")
+            return SimpleNamespace(returncode=0)
+
+        buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(cfg_path), "--step", "plot", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_plot),
+            redirect_stdout(buf),
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(called_scripts, ["plot_ctd_section.R", "plot_ts_diagram.R"])
+        payload = json.loads(buf.getvalue().strip())
+        self.assertEqual(payload["status"], "ok")
+        self.assertTrue(any(p.endswith("ts_diagram.png") for p in payload["steps"][0]["verified_outputs"]))
+
+        # Negative case: missing salinity column skips plot_ts_diagram.R safely
+        (self.out_dir / "ctd_1m_profiles.csv").write_text(
+            "Station_Cast,Depth,temperature\n"
+            "N5-1,1,27.0\n"
+            "N5-1,150,20.9\n",
+            encoding="utf-8",
+        )
+        self.assertFalse(run_pipeline.should_generate_ts_diagram(self.out_dir, ["temperature"], enable_ts_diagram=True))
+
