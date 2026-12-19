@@ -229,8 +229,11 @@ def _detect_work_type_col(row: list[str], detected_col: int | None) -> tuple[str
         wt = clean_cell(row[detected_col])
         notes = clean_cell(row[detected_col + 1]) if detected_col + 1 < len(row) else ""
         return wt, notes
-    # Standard 16-column NOR1 CR table places Work_Type at index 14 and operator/notes at index 15.
+    # Standard 16-column NOR1 CR table places Work_Type at index 13 (with Notes at 14),
+    # while some technician logs leave index 13 blank and shift Work_Type to index 14.
     if len(row) >= 16:
+        if clean_cell(row[13]):
+            return clean_cell(row[13]), clean_cell(row[14])
         return clean_cell(row[14]), clean_cell(row[15])
     if len(row) >= 14:
         return clean_cell(row[13]), clean_cell(row[14]) if len(row) > 14 else ""
