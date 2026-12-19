@@ -110,6 +110,8 @@ python scripts/run_pipeline.py --config ./job_config.json
 python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary
 ```
 
+註：本範例僅含局部小樣本（5 站與少數上游參考網格），完整資料請自 ODB 官網（https://www.odb.ntu.edu.tw/ctd/ctd15moa/）下載。Citation：Ocean Data Bank, National Science and Technology Council (https://www.odb.ntu.edu.tw/), DOI: https://doi.org/10.5281/zenodo.7512112。
+
 ---
 
 ### 進階技巧

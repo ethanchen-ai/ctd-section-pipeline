@@ -50,6 +50,8 @@ A de-identified 5-station Northern Taiwan Shelf-to-Kuroshio `.hex` + `.XMLCON` d
 python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary
 ```
 
+Note: This demo includes only a small local subset (5 stations and a few upstream reference grid points); download the full dataset from ODB (https://www.odb.ntu.edu.tw/ctd/ctd15moa/). Citation: Ocean Data Bank, National Science and Technology Council (https://www.odb.ntu.edu.tw/), DOI: https://doi.org/10.5281/zenodo.7512112.
+
 To re-render plots without re-running CTD conversion or `DIVAnd`:
 
 ```bash
