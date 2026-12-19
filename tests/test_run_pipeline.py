@@ -908,3 +908,48 @@ class TestRunPipelineP1(unittest.TestCase):
         )
         self.assertFalse(run_pipeline.should_generate_ts_diagram(self.out_dir, ["temperature"], enable_ts_diagram=True))
 
+    def test_cr_parse_step_accepts_docx_in_cr_table_csv_and_cr_year(self):
+        from types import SimpleNamespace
+
+        docx_path = self.root / "cruise_cr.docx"
+        docx_path.write_bytes(b"stub-docx")
+        cfg_path = self.root / "job_cr_parse.json"
+        cfg_path.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "cr_table_csv": str(docx_path),
+                "cr_year": 2025,
+            }),
+            encoding="utf-8",
+        )
+        seen_cmds: list[list[str]] = []
+
+        def fake_cr_parse(cmd, **kwargs):
+            seen_cmds.append(cmd)
+            out_idx = cmd.index("--output") + 1
+            Path(cmd[out_idx]).write_text(
+                "Station,Cast,Station_Cast,Date,Latitude,Longitude,Bottom_Depth\n"
+                "N1,1,N1-1,2025-07-01,26.0,121.0,90\n",
+                encoding="utf-8",
+            )
+            return SimpleNamespace(returncode=0)
+
+        buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["run_pipeline.py", "--config", str(cfg_path), "--step", "cr_parse", "--json-summary"]),
+            patch.object(run_pipeline, "find_executable", return_value=sys.executable),
+            patch.object(run_pipeline.subprocess, "run", side_effect=fake_cr_parse),
+            redirect_stdout(buf),
+        ):
+            run_pipeline.main()
+
+        self.assertEqual(len(seen_cmds), 1)
+        self.assertIn("--year", seen_cmds[0])
+        self.assertIn("2025", seen_cmds[0])
+        payload = json.loads(buf.getvalue().strip())
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["steps"][0]["step"], "cr_parse")
+        rcfg = json.loads((self.out_dir / "resolved_config.json").read_text(encoding="utf-8"))
+        self.assertEqual(Path(rcfg["cr_table_csv"]), self.out_dir / "cr_metadata.csv")
+
+

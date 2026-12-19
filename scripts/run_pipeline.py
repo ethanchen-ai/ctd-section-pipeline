@@ -699,7 +699,7 @@ def _clean_stale_outputs(step_id: str, output_dir: Path) -> None:
 def main():
     parser = argparse.ArgumentParser(description="CTD Section Plotter Master Pipeline")
     parser.add_argument("--config", required=True, help="job_config.json 設定檔路徑")
-    parser.add_argument("--step", choices=["all", "bathy", "cnv", "divand", "plot"], default="all",
+    parser.add_argument("--step", choices=["all", "cr_parse", "bathy", "cnv", "divand", "plot"], default="all",
                         help="執行特定步驟 (預設: all 全部執行)")
     parser.add_argument("--from", dest="from_step", choices=STAGE_ORDER, default=None,
                         help="從指定步驟開始續跑至結尾 (不可與非 all 的 --step 並用)")
@@ -984,18 +984,27 @@ def main():
             _atomic_write_json(state_path, pipeline_state)
         step_records.append(record)
 
-    # Step 0: CR Table Word 檔解析 (若需要)
+    # Step 0: CR Table Word 檔解析 (若需要或明確指定 --step cr_parse)
     cr_doc = cfg.get("cr_table_doc")
     cr_csv = cfg.get("cr_table_csv")
-    if cr_doc and (not cr_csv or not Path(cr_csv).exists()):
-        out_csv = output_dir / "cr_metadata.csv"
-        parse_py = script_dir / "parse_cr_table.py"
-        execute_stage(
-            "cr_parse",
-            [python_bin, str(parse_py), "--input", str(cr_doc), "--output", str(out_csv)],
-            "Step 0: 解析 CR Table Word 表格",
-            "cr_parse.log",
-        )
+    if cr_csv and Path(cr_csv).suffix.lower() in {".doc", ".docx"}:
+        cr_doc = cr_csv
+        cr_csv = None
+    out_csv = output_dir / "cr_metadata.csv"
+    if "cr_parse" in selected_stages and not cr_doc:
+        emit_failure_and_exit("cr_parse", "找不到可解析的 CR Table Word 檔 (請設定 cr_table_doc 或將 cr_table_csv 指向 .doc/.docx)", log_dir=logs_dir)
+    if cr_doc and ("cr_parse" in selected_stages or (not cr_csv or not Path(cr_csv).exists())):
+        if "cr_parse" in selected_stages or not out_csv.exists():
+            parse_py = script_dir / "parse_cr_table.py"
+            parse_cmd = [python_bin, str(parse_py), "--input", str(cr_doc), "--output", str(out_csv)]
+            if cfg.get("cr_year") is not None:
+                parse_cmd.extend(["--year", str(cfg["cr_year"])])
+            execute_stage(
+                "cr_parse",
+                parse_cmd,
+                "Step 0: 解析 CR Table Word 表格",
+                "cr_parse.log",
+            )
         cfg["cr_table_csv"] = str(out_csv)
         _atomic_write_json(resolved_cfg_file, cfg)
         cfg_hash = compute_config_hash(cfg)

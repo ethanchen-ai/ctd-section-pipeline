@@ -1,6 +1,7 @@
 {
   "ctd_dir": "examples/odb_ctd15moa/ctd",
-  "cr_table_csv": "examples/odb_ctd15moa/cr_metadata.csv",
+  "cr_table_csv": "examples/odb_ctd15moa/ODB-CTD15MOA-CR.docx",
+  "cr_year": 2025,
   "output_dir": "examples/odb_ctd15moa/output",
   "selected_casts": [
     "N1-1",

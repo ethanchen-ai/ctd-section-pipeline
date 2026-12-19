@@ -6,7 +6,13 @@ An agent skill and multi-runtime CLI pipeline to convert raw Sea-Bird CTD casts 
 
 ## Installation
 
-Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml). Parsing Word CR Tables (`.doc`/`.docx`) requires Windows, desktop Microsoft Word, and `pywin32` (`pip install pywin32`).
+Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml). `.docx` CR Tables parse natively across Windows, macOS, Linux, and Docker without Word COM; only legacy `.doc` files require Windows, desktop Microsoft Word, and `pywin32` (`pip install pywin32`).
+
+For raw `.hex` conversion (`.cnv` files do not need this), install Windows **Sea-Bird SBE Data Processing** (`DatCnvW.exe`) from the [official download page](https://www.seabird.com/software#software-listing) and verify with:
+
+```bash
+python scripts/ensure_seabird_cli.py --check
+```
 
 ### As an Agent Skill
 
@@ -64,7 +70,7 @@ python scripts/run_pipeline.py --config ./job_config.json --step plot
 docker compose up --build
 ```
 
-The Docker container runs Linux and cannot invoke Word COM or the Windows Sea-Bird `DatCnvW.exe` converter. When using Docker, generate `cr_metadata.csv` on Windows first (`python scripts/parse_cr_table.py --input <cr_doc> --output <work_dir>/cr_metadata.csv`), set `cr_table_csv` in `./job_config.json`, and provide pre-converted `.cnv` files instead of raw `.hex` files.
+The Docker container runs Linux: `.docx` CR Tables parse natively without Word COM, while legacy `.doc` files require pre-converting to `.docx` or generating `cr_metadata.csv` on Windows first (`python scripts/parse_cr_table.py --input <cr_doc> --output <work_dir>/cr_metadata.csv`, then setting `cr_table_csv` in `./job_config.json`). Because Sea-Bird `DatCnvW.exe` is Windows-only, provide pre-converted `.cnv` files instead of raw `.hex` files when running in Docker.
 
 ## Privacy & Data Safety
 

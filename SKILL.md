@@ -94,7 +94,7 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "SKILL_DIR/examples/odb_ctd1
 ```
 
 ### Master CLI (One-Command Runner)
-To run all steps, a single step (`all`, `bathy`, `cnv`, `divand`, `plot`), or resume from a failed step (`--from <step>`):
+To run all steps, a single step (`all`, `cr_parse`, `bathy`, `cnv`, `divand`, `plot`), or resume from a failed step (`--from <step>`):
 ```powershell
 python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json" --step all --json-summary
 ```
@@ -114,6 +114,7 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json"
 | Category | Path | Contents |
 |---|---|---|
 | Domain rules | [`references/guidelines.md`](./references/guidelines.md) | CR Table priority, pre-flight tree, Sea-Bird CLI flags, DIVAnd and ODV rules |
+| Upstream T–S ref | [`references/ne_taiwan_upstream_summer_ts.csv`](./references/ne_taiwan_upstream_summer_ts.csv) | Default NE Taiwan summer upstream water-mass T–S reference envelopes |
 | Algorithm notes | [`docs/divand_algorithm.md`](./docs/divand_algorithm.md) | DIVAnd objective function, correlation lengths, CPME error masking |
 | Config template | [`templates/job_config_template.json`](./templates/job_config_template.json) | Job config schema (`data_dir`, `custom_bm`, `bottle_points`) |
 | Pre-flight prompt | [`templates/preflight_questions_template.md`](./templates/preflight_questions_template.md) | Q0 to Q3 user alignment questions |

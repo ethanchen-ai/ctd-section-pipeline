@@ -32,6 +32,7 @@
 
 4. **出版級斷面圖檔 (ODV 配色, 300 DPI)**：
    - **合併總圖**：`![combined](file:///<output_dir>/section_ALL_combined.png)`
+   - **T–S 與等密度面辣度圖**（啟用 `enable_ts_diagram` 時）：`[ts_diagram.png](file:///<output_dir>/ts_diagram.png)`
    - **獨立參數圖**：
      - Temperature: `[section_temperature.png](file:///<output_dir>/section_temperature.png)`
      - Salinity: `[section_salinity.png](file:///<output_dir>/section_salinity.png)`
