@@ -8,6 +8,12 @@ An agent skill and multi-runtime CLI pipeline to convert raw Sea-Bird CTD casts 
 
 Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml). `.docx` CR Tables parse natively across Windows, macOS, Linux, and Docker without Word COM; only legacy `.doc` files require Windows, desktop Microsoft Word, and `pywin32` (`pip install pywin32`).
 
+For raw `.hex` conversion (`.cnv` files do not need this), install Windows **Sea-Bird SBE Data Processing** (`DatCnvW.exe`) from the [official download page](https://www.seabird.com/software#software-listing) and verify with:
+
+```bash
+python scripts/ensure_seabird_cli.py --check
+```
+
 ### As an Agent Skill
 
 ```bash

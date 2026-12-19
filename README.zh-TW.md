@@ -67,6 +67,16 @@ ctd-section-pipeline/
 
 ---
 
+## 安裝與前置需求
+
+- **執行環境**：需 Python 3.8+、R 4.2.0+、Julia 1.9+，或透過 [`compose.yml`](./compose.yml) 使用 Docker。`.docx` CR Table 支援 Windows / macOS / Linux / Docker 跨平台原生解析；僅舊版 `.doc` 需 Windows Microsoft Word 與 `pywin32`。
+- **Sea-Bird `.hex` 轉檔工具（`.cnv` 檔免安裝）**：若輸入為原始 `.hex` 檔，需於 Windows 安裝 **Sea-Bird SBE Data Processing**（`DatCnvW.exe`，[官方下載頁面](https://www.seabird.com/software#software-listing)），並可執行以下指令快速檢查：
+  ```bash
+  python scripts/ensure_seabird_cli.py --check
+  ```
+
+---
+
 ## 三步快速上手指南
 
 本專案採用**「單一資料夾集中管理」**原則，不需要手動設定繁雜的路徑：
