@@ -7,14 +7,14 @@
 [![Julia: >= 1.9](https://img.shields.io/badge/Julia-%3E%3D%201.9-purple.svg)](https://julialang.org/)
 [![Python: >= 3.8](https://img.shields.io/badge/Python-%3E%3D%203.8-brightgreen.svg)](https://www.python.org/)
 
-全海域通用之端到端海洋溫鹽深觀測儀 (CTD) 資料處理與出版級斷面圖 (ODV 配色) 繪製工作流。支援自動讀取技術人員手抄 CR Table (Word 檔)、批次呼叫 Sea-Bird CLI 轉檔、1 米水深網格對齊、支援載入最新 [GEBCO 2026](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球海床地形，並採用與 ODV 同款之 [Julia DIVAnd](docs/divand_algorithm.md) 進行二維變分同化分析與誤差遮罩。
+全海域通用之端到端海洋溫鹽深觀測儀 (CTD) 資料處理與出版級斷面圖 (ODV 配色) 繪製工作流。支援自動讀取技術人員手抄 CR Table (`.docx` 原生跨平台解析，`.doc` 支援 Windows Word COM)、批次呼叫 Sea-Bird CLI 轉檔、1 米水深網格對齊、支援載入 [GEBCO 2023](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球海床地形（自動下載含 NOAA ETOPO 2022 備援），並採用與 ODV 同款之 [Julia DIVAnd](docs/divand_algorithm.md) 進行二維變分同化分析與誤差遮罩。
 
 ---
 
 ## 核心特色
 
 1. **結合 CR Table**：自動解析技術員手抄表（`.doc` / `.docx`），精準校正測站經緯度、施放時間，並以船載測深實測值動態錨定海床。
-2. **載入公開海床地形**：支援載入最新 [GEBCO 2026](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球 15 角秒高解析度海床網格（GeoTIFF / NetCDF），亦可經網路動態下載覆蓋海域。
+2. **載入公開海床地形**：支援載入 [GEBCO 2023](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球 15 角秒高解析度海床網格（GeoTIFF / NetCDF），亦可經網路動態下載覆蓋海域（含 NOAA ETOPO 2022 備援）。
 3. **嚴謹內插法 (ODV 核心演算法)**：採用與國際權威海洋學軟體 Ocean Data View (ODV) 相同的 [Julia DIVAnd](docs/divand_algorithm.md)（二維變分同化分析）方法，將海床作為實體邊界，無地形處保持圓形自然擴散。
 4. **ODV 視覺化**：呈現國際海洋學標準 ODV 經典 7 色色階，標示測站實際採樣垂直軌跡線、底端標記與海面標籤，搭配純灰海床遮罩。
 5. **本地運算與隱私保護**：AI Agent 僅負責解析需求並產出設定檔，所有 CTD 原始觀測數據與密集變分計算全留在本機執行，確保未出版之科研數據不外洩。
@@ -31,15 +31,19 @@ ctd-section-pipeline/
 ├── SKILL.md                 # Agent 主決策大腦 (含觸發時機與核心 Workflow)
 ├── docs/                    # 專案詳細演算法與技術說明文件
 │   └── divand_algorithm.md  # Julia DIVAnd 演算法與參數詳細解析文件
-├── references/              # 領域知識庫 (資料優先級、CLI 除錯、內插數學原理)
-│   └── guidelines.md
+├── examples/                # 公開測試範例
+│   └── odb_ctd15moa/        # 北台灣陸棚至黑潮 5 站 .hex + .XMLCON 與 ODB-CTD15MOA-CR.docx
+├── references/              # 領域知識庫 (資料優先級、CLI 除錯、上游水團包絡線)
+│   ├── guidelines.md
+│   └── ne_taiwan_upstream_summer_ts.csv
 ├── templates/               # 輸入輸出格式樣板
 │   ├── job_config_template.json
 │   ├── preflight_questions_template.md
 │   └── report_template.md
 └── scripts/                 # 自動化工具腳本
     ├── run_pipeline.py      # [一鍵調度] 主入口 CLI，依序自動執行全流程
-    ├── parse_cr_table.py    # Word 檔手抄 CR 表解析
+    ├── parse_cr_table.py    # Word 檔手抄 CR 表解析 (.docx 跨平台原生)
+    ├── fill_bottle_list.py  # 採樣瓶紀錄表自動填寫與 bottle_points.csv 匯出
     ├── download_bathymetry.R# GEBCO 地形下載與測站航線圖繪製
     ├── ensure_seabird_cli.py# Sea-Bird CLI 探測與離線解壓
     ├── process_ctd_cnv.R    # SBE 轉檔、下放濾除與 1m 網格化
@@ -71,7 +75,7 @@ ctd-section-pipeline/
 建立一個資料夾（例如 `./cruise_data`），把需要處理的檔案全部放進去：
 - **手抄 CR 表**（`.doc` 或 `.docx`）
 - **CTD 原始檔**（`.hex` / `.XMLCON` 或已轉好的 `.cnv`）
-- *(選填)* **海床地形檔**（若有自備 `GEBCO_2026.tif` 或 `.nc` 也直接放這，沒放會自動聯網下載）
+- *(選填)* **海床地形檔**（若有自備 `GEBCO_2023.tif` 或 `.nc` 也直接放這，沒放會自動聯網下載）
 
 ---
 
@@ -123,7 +127,7 @@ python scripts/run_pipeline.py --config ./job_config.json --step plot
 ```
 
 #### Docker 容器化執行 (免裝 R/Julia/GDAL)
-如果不想在主機安裝 R、Julia 與 GDAL 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。注意 Linux 容器無法執行 Windows 版 Word COM 與 Sea-Bird `DatCnvW.exe` 轉檔工具；使用 Docker 時，請先於 Windows 產出 `cr_metadata.csv`（於 `job_config.json` 指定 `cr_table_csv`）並提供已轉檔的 `.cnv` 檔：
+如果不想在主機安裝 R、Julia 與 GDAL 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。`.docx` 檔可在 Windows / macOS / Linux / Docker 跨平台原生解析（免 Word COM）；僅舊版 `.doc` 需先於 Windows 透過 Word COM 產出 `cr_metadata.csv`（或轉存為 `.docx`）。此外 Linux 容器無法執行 Windows 版 Sea-Bird `DatCnvW.exe`，使用 Docker 時請提供已轉檔的 `.cnv` 檔：
 ```bash
 docker compose up --build
 ```

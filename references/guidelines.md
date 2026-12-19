@@ -62,7 +62,7 @@ flowchart TD
 ## 4. 地形資料來源優先級與匹配準則 (Bathymetry Priority)
 
 1. **來源優先級**：
-   - **第 1 優先**：使用者指定之 `bathy_tif` 或 `gebco_tif`，支援最新 [GEBCO 2026](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球 15 角秒網格（GeoTIFF / NetCDF）。
+   - **第 1 優先**：使用者指定之 `bathy_tif` 或 `gebco_tif`，支援 [GEBCO 2023](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球 15 角秒網格（GeoTIFF / NetCDF）。
    - **第 2 優先**：自動連線網路裁切 GEBCO Cloud-Optimized GeoTIFF 或全球公開海床網格。
    - **第 3 備援**：連線 NOAA ERDDAP 下載 ETOPO 2022 15″ 格網（`ETOPO_2022_v1_15s`）。
 2. **實測水深錨定與海床遮罩準則 (Seafloor Masking & Ground Truth Calibration)**：

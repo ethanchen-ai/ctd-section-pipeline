@@ -34,7 +34,7 @@ $$J(\phi) = \sum_{i=1}^{N} \frac{\left(\phi(\mathbf{x}_i) - d_i\right)^2}{\epsil
 | **垂直相關長度** | `len_y_m` | `15.0 ~ 20.0 m` | 控制水深垂直方向的混合與關聯尺度。溫鹽大尺度建議 18~20m；葉綠素建議 15~18m。過短（$< 10\text{ m}$）易引發光學噪聲水平條紋。 |
 | **觀測誤差比** | `epsilon2` ($\epsilon^2$) | `0.03 ~ 0.05` | 訊噪比倒數。數值越小代表越信任觀測值（強制穿過每個微小突波）；數值越大平滑濾波能力越強。光學感測器建議設為 0.05 抑制噪聲。 |
 | **海床邊界條件** | `alphabc` | `2` (Neumann) | 設定為 2 代表 $\partial \phi / \partial n = 0$（海床為固態不透水邊界）。防止海水水文訊號非物理性洩漏至海床岩層內。 |
-| **相對預報誤差門檻** | `cpme_threshold` | `0.35` | DIVAnd 產出的 CPME (Cutoff for Relative Error)。超過此門檻之開闊外推海域視為不可信水體，自動呈現圓弧自然擴散邊界。 |
+| **相對預報誤差門檻** | `cpme_limit` | `0.35` | DIVAnd 產出的 CPME (Cutoff for Relative Error；程式亦相容 `cpme_threshold`)。超過此門檻之開闊外推海域視為不可信水體，自動呈現圓弧自然擴散邊界。 |
 
 ---
 

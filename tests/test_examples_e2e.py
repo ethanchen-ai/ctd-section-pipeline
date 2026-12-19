@@ -157,8 +157,14 @@ class TestExamplesE2E(unittest.TestCase):
 
             with parsed_csv.open("r", encoding="utf-8", newline="") as f:
                 parsed_rows = list(csv.DictReader(f))
-            with (EXAMPLES_DIR / "cr_metadata.csv").open("r", encoding="utf-8", newline="") as f:
-                expected_rows = list(csv.DictReader(f))
+
+            expected_rows = [
+                {"Station_Cast": "N1-1", "Date": "2025-07-01", "Latitude": 26.00, "Longitude": 121.00, "Bottom_Depth": 90.0},
+                {"Station_Cast": "N2-1", "Date": "2025-07-01", "Latitude": 25.75, "Longitude": 121.50, "Bottom_Depth": 110.0},
+                {"Station_Cast": "N3-1", "Date": "2025-07-01", "Latitude": 25.50, "Longitude": 122.00, "Bottom_Depth": 270.0},
+                {"Station_Cast": "N4-1", "Date": "2025-07-01", "Latitude": 25.25, "Longitude": 122.50, "Bottom_Depth": 1100.0},
+                {"Station_Cast": "N5-1", "Date": "2025-07-01", "Latitude": 25.00, "Longitude": 123.00, "Bottom_Depth": 1650.0},
+            ]
 
             self.assertEqual(len(parsed_rows), 5)
             self.assertEqual(
@@ -166,6 +172,7 @@ class TestExamplesE2E(unittest.TestCase):
                 [row["Station_Cast"] for row in expected_rows],
             )
             for actual, expected in zip(parsed_rows, expected_rows):
+                self.assertEqual(actual["Date"], expected["Date"])
                 for col in ("Latitude", "Longitude", "Bottom_Depth"):
                     self.assertAlmostEqual(
                         float(actual[col]),
@@ -287,7 +294,7 @@ class TestExamplesE2E(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_path = Path(tmp_dir)
             cfg = _build_example_job_config(
-                EXAMPLES_DIR / "cr_metadata.csv",
+                EXAMPLES_DIR / "ODB-CTD15MOA-CR.docx",
                 tmp_path / "output",
                 _DATCNV_BIN,
                 selected_casts=["N1-1", "NONEXISTENT-99"],
@@ -346,7 +353,7 @@ class TestExamplesE2E(unittest.TestCase):
                 self.assertEqual(resolved, str((sbe_cli_dir / "DatCnvW.exe").resolve()))
 
             cfg = _build_example_job_config(
-                EXAMPLES_DIR / "cr_metadata.csv",
+                EXAMPLES_DIR / "ODB-CTD15MOA-CR.docx",
                 tmp_path / "output",
                 resolved,
             )
