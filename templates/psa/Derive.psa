@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Derive >
+  <Version value="7.26.8" />
+  <ServerName value="Derive" />
+  <InstrumentPath value="" />
+  <InstrumentMatch value="1" />
+  <InputDir value="" />
+  <InputFileArray size="0" GrowBy="-1" />
+  <OutputDir value="" />
+  <NameAppend value="_D" />
+  <OutputFile value="" />
+  <LastProcessed value="0" />
+  <CalcArray Size="4" >
+    <CalcArrayItem index="0" CalcID="17" >
+      <Calc UnitID="31" Ordinal="0" >
+        <FullName value="Depth [salt water, m]" />
+        <Latitude value="25.000000" />
+      </Calc>
+    </CalcArrayItem>
+    <CalcArrayItem index="1" CalcID="70" >
+      <Calc UnitID="49" Ordinal="0" >
+        <FullName value="Salinity, Practical [PSU]" />
+      </Calc>
+    </CalcArrayItem>
+    <CalcArrayItem index="2" CalcID="15" >
+      <Calc UnitID="53" Ordinal="0" >
+        <FullName value="Density [sigma-theta, kg/m^3]" />
+      </Calc>
+    </CalcArrayItem>
+    <CalcArrayItem index="3" CalcID="55" >
+      <Calc UnitID="37" Ordinal="0" >
+        <FullName value="Oxygen, SBE 43 [mg/l]" />
+        <WindowSize value="2.000000" />
+        <ApplyHysteresisCorrection value="1" />
+        <ApplyTauCorrection value="1" />
+      </Calc>
+    </CalcArrayItem>
+  </CalcArray>
+  <MiscellaneousDataForCalculations >
+    <Latitude value="25.000000" />
+    <Longitude value="122.000000" />
+    <Oxygen >
+      <WindowSize value="2.000000" />
+      <ApplyHysteresisCorrection value="1" />
+      <ApplyTauCorrection value="1" />
+    </Oxygen>
+  </MiscellaneousDataForCalculations>
+</Derive>

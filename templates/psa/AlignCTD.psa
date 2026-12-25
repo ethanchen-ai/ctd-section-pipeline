@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Align_CTD >
+  <Version value="7.26.8" />
+  <ServerName value="Align CTD" />
+  <InputDir value="" />
+  <InputFileArray size="0" GrowBy="-1" />
+  <OutputDir value="" />
+  <NameAppend value="_A" />
+  <OutputFile value="" />
+  <LastProcessed value="0" />
+  <CalcArray Size="3" >
+    <CalcArrayItem index="0" CalcID="81" >
+      <Calc UnitID="6" Ordinal="0" >
+        <FullName value="Temperature [ITS-90, deg C]" />
+      </Calc>
+    </CalcArrayItem>
+    <CalcArrayItem index="1" CalcID="12" >
+      <Calc UnitID="58" Ordinal="0" >
+        <FullName value="Conductivity [S/m]" />
+      </Calc>
+    </CalcArrayItem>
+    <CalcArrayItem index="2" CalcID="55" >
+      <Calc UnitID="37" Ordinal="0" >
+        <FullName value="Oxygen, SBE 43 [mg/l]" />
+      </Calc>
+    </CalcArrayItem>
+  </CalcArray>
+  <ValArray size="3" >
+    <ValArrayItem index="0" value="0.000000" variable_name="Temperature" />
+    <ValArrayItem index="1" value="0.000000" variable_name="Conductivity" />
+    <ValArrayItem index="2" value="2.000000" variable_name="Oxygen, SBE 43" />
+  </ValArray>
+</Align_CTD>

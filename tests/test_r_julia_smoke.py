@@ -202,7 +202,6 @@ class TestRJuliaSmoke(unittest.TestCase):
 
         probe_r = self.out_dir / "probe_bathy.R"
         tif_path = (self.out_dir / "synth_bathy.tif").as_posix()
-        proc_path = (SCRIPTS_DIR / "process_ctd_cnv.R").as_posix()
         plot_path = (SCRIPTS_DIR / "plot_ctd_section.R").as_posix()
 
         probe_r.write_text(
@@ -247,7 +246,6 @@ check_script <- function(path) {{
   stopifnot(max(poly_dist$depth_smooth) <= 1200 + 1e-6)
 }}
 
-check_script("{proc_path}")
 check_script("{plot_path}")
 cat("BATHY_OK\\n")
 """,
@@ -353,29 +351,29 @@ cat("BATHY_OK\\n")
         if not rscript_bin:
             self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
 
-        proc_path = (SCRIPTS_DIR / "process_ctd_cnv.R").as_posix()
         plot_path = (SCRIPTS_DIR / "plot_ctd_section.R").as_posix()
         prof_path = (self.out_dir / "envelope_profiles.csv").as_posix()
+
+        import process_ctd_cnv  # noqa: E402
+
+        oxy_bm = process_ctd_cnv.compute_recommended_bm("oxygen", 5.253, 6.843)
+        self.assertAlmostEqual(oxy_bm[0], 6.85, places=6)
+        self.assertAlmostEqual(oxy_bm[1], 5.25, places=6)
+        self.assertAlmostEqual(oxy_bm[2], 0.5, places=6)
+        self.assertAlmostEqual(oxy_bm[3], 0.1, places=6)
+
+        tr_bm = process_ctd_cnv.compute_recommended_bm("beamTransmission", 77.78, 92.12)
+        self.assertLessEqual(tr_bm[0], 100.0)
+        self.assertAlmostEqual(tr_bm[0], 93.0, places=6)
+        self.assertAlmostEqual(tr_bm[1], 77.0, places=6)
+
+        fl_bm = process_ctd_cnv.compute_recommended_bm("fluorescence", 0.01, 0.58)
+        self.assertAlmostEqual(fl_bm[0], 0.6, places=6)
+        self.assertAlmostEqual(fl_bm[1], 0.0, places=6)
 
         probe_r = self.out_dir / "probe_parity.R"
         probe_r.write_text(
             f"""
-proc_env <- new.env(parent = globalenv())
-capture.output(sys.source("{proc_path}", envir = proc_env))
-
-oxy_bm <- proc_env$compute_recommended_bm("oxygen", 5.253, 6.843)
-stopifnot(abs(oxy_bm[1] - 6.85) < 1e-6)
-stopifnot(abs(oxy_bm[2] - 5.25) < 1e-6)
-stopifnot(abs(oxy_bm[3] - 0.5) < 1e-6)
-stopifnot(abs(oxy_bm[4] - 0.1) < 1e-6)
-
-tr_bm <- proc_env$compute_recommended_bm("beamTransmission", 77.78, 92.12)
-stopifnot(tr_bm[1] <= 100.0 && abs(tr_bm[1] - 93.0) < 1e-6)
-stopifnot(abs(tr_bm[2] - 77.0) < 1e-6)
-
-fl_bm <- proc_env$compute_recommended_bm("fluorescence", 0.01, 0.58)
-stopifnot(abs(fl_bm[1] - 0.6) < 1e-6 && abs(fl_bm[2] - 0.0) < 1e-6)
-
 plot_env <- new.env(parent = globalenv())
 capture.output(sys.source("{plot_path}", envir = plot_env))
 
@@ -724,7 +722,6 @@ cat("PARITY_OK\\n")
         self.assertEqual(res_custom.returncode, 0, msg=res_custom.stderr)
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
-
 
 if __name__ == "__main__":
     unittest.main()

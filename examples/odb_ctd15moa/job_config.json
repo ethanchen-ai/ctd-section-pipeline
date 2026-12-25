@@ -19,6 +19,7 @@
   "x_axis_type": "lon",
   "max_depth": 800,
   "force_hex": true,
+  "sbe_processing_mode": "datcnv_only",
   "grid_nx": 250,
   "grid_ny": 250,
   "cpme_limit": 0.55,
