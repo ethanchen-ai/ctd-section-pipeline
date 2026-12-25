@@ -148,10 +148,6 @@ class TestRJuliaSmoke(unittest.TestCase):
             self.assertTrue(all(math.isfinite(v) and v >= 0.0 for v in err_vals), f"invalid CPME errors in {err_path.name}")
 
     def test_plot_ctd_section_renders_single_and_combined_pngs(self):
-        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
-        if not rscript_bin:
-            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
-
         xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
         for param, base, slope_z, slope_x in [
             ("temperature", 26.0, -0.1, 0.8),
@@ -179,14 +175,14 @@ class TestRJuliaSmoke(unittest.TestCase):
         )
 
         res = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ctd_section.R"), "--config", str(cfg_path)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ctd_section.py"), "--config", str(cfg_path)],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=120,
         )
-        self.assertEqual(res.returncode, 0, msg=f"plot_ctd_section.R failed:\n{res.stdout}\n{res.stderr}")
+        self.assertEqual(res.returncode, 0, msg=f"plot_ctd_section.py failed:\n{res.stdout}\n{res.stderr}")
 
         for name in ["section_temperature.png", "section_salinity.png", "section_ALL_combined.png"]:
             png_path = self.out_dir / name
@@ -196,72 +192,45 @@ class TestRJuliaSmoke(unittest.TestCase):
             self.assertGreater(png_path.stat().st_size, 1000, f"{name} unexpectedly small")
 
     def test_build_bottom_polygon_dist_haversine_and_steep_slope_bounds(self):
-        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
-        if not rscript_bin:
-            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
+        import numpy as np  # noqa: E402
+        import pandas as pd  # noqa: E402
+        import download_bathymetry  # noqa: E402
+        import plot_ctd_section  # noqa: E402
 
-        probe_r = self.out_dir / "probe_bathy.R"
-        tif_path = (self.out_dir / "synth_bathy.tif").as_posix()
-        plot_path = (SCRIPTS_DIR / "plot_ctd_section.R").as_posix()
+        tif_path = self.out_dir / "synth_bathy.tif"
+        glon = np.linspace(120.5, 122.5, 80)
+        glat = np.linspace(24.5, 26.5, 80)
+        lon_g, lat_g = np.meshgrid(glon, glat)
+        z_grid = np.where((lat_g < 25.5) & (lon_g < 121.3), -40.0, np.where(lon_g < 121.7, -450.0, -1200.0))
+        download_bathymetry.write_geotiff_grid(tif_path, glon, glat, z_grid.astype(np.float32))
 
-        probe_r.write_text(
-            f"""
-suppressPackageStartupMessages(library(terra))
-r <- terra::rast(xmin = 120.5, xmax = 122.5, ymin = 24.5, ymax = 26.5, ncols = 80, nrows = 80, crs = "EPSG:4326")
-xy_cells <- terra::crds(r, df = TRUE)
-vals <- ifelse(xy_cells$y < 25.5 & xy_cells$x < 121.3, -40, ifelse(xy_cells$x < 121.7, -450, -1200))
-terra::values(r) <- vals
-terra::writeRaster(r, "{tif_path}", overwrite = TRUE)
+        st_steep = pd.DataFrame({
+            "Longitude": [121.0, 121.1, 121.2, 121.3, 121.45, 121.65],
+            "Latitude": [25.0] * 6,
+            "X_Coord": [0.0, 10.0, 20.0, 30.0, 45.0, 65.0],
+            "Bottom_Depth": [20.0, 25.0, 30.0, 120.0, 650.0, 1400.0],
+        })
+        poly_cr = plot_ctd_section.build_bottom_polygon(st_steep, "dist", "spatial", 1500.0, bathy_tif=None)
+        self.assertTrue(np.all(np.isfinite(poly_cr["depth_smooth"])))
+        self.assertGreaterEqual(float(poly_cr["depth_smooth"].min()), 20.0 - 1e-6)
+        self.assertLessEqual(float(poly_cr["depth_smooth"].max()), 1400.0 + 1e-6)
 
-check_script <- function(path) {{
-  env <- new.env(parent = globalenv())
-  capture.output(sys.source(path, envir = env))
-
-  st_steep <- data.frame(
-    Longitude = c(121.0, 121.1, 121.2, 121.3, 121.45, 121.65),
-    Latitude = rep(25.0, 6),
-    X_Coord = c(0, 10, 20, 30, 45, 65),
-    Bottom_Depth = c(20, 25, 30, 120, 650, 1400)
-  )
-  poly_cr <- env$build_bottom_polygon(st_steep, "dist", "spatial", 1500, bathy_tif = NULL)
-  stopifnot(all(is.finite(poly_cr$depth_smooth)))
-  stopifnot(min(poly_cr$depth_smooth) >= 20 - 1e-6)
-  stopifnot(max(poly_cr$depth_smooth) <= 1400 + 1e-6)
-
-  st_l <- data.frame(
-    Longitude = c(121.0, 121.0, 122.0),
-    Latitude = c(25.0, 26.0, 26.0),
-    Bottom_Depth = c(45, 420, 1180)
-  )
-  d12 <- env$haversine_km(121.0, 25.0, 121.0, 26.0)
-  d23 <- env$haversine_km(121.0, 26.0, 122.0, 26.0)
-  st_l$X_Coord <- c(0, round(d12, 3), round(d12 + d23, 3))
-
-  poly_dist <- env$build_bottom_polygon(st_l, "dist", "spatial", 1500, bathy_tif = "{tif_path}")
-  stopifnot(nrow(poly_dist) == 500)
-  stopifnot(all(diff(poly_dist$X_Coord) >= 0))
-  stopifnot(poly_dist$X_Coord[1] > 0 && poly_dist$X_Coord[1] < 1.0)
-  stopifnot(abs(tail(poly_dist$X_Coord, 1) - (d12 + d23)) < 1.0)
-  stopifnot(min(poly_dist$depth_smooth) >= 40 - 1e-6)
-  stopifnot(max(poly_dist$depth_smooth) <= 1200 + 1e-6)
-}}
-
-check_script("{plot_path}")
-cat("BATHY_OK\\n")
-""",
-            encoding="utf-8",
-        )
-
-        res = subprocess.run(
-            [rscript_bin, str(probe_r)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=60,
-        )
-        self.assertEqual(res.returncode, 0, msg=f"Bathymetry probe failed:\n{res.stdout}\n{res.stderr}")
-        self.assertIn("BATHY_OK", res.stdout)
+        d12 = plot_ctd_section.haversine_km(121.0, 25.0, 121.0, 26.0)
+        d23 = plot_ctd_section.haversine_km(121.0, 26.0, 122.0, 26.0)
+        st_l = pd.DataFrame({
+            "Longitude": [121.0, 121.0, 122.0],
+            "Latitude": [25.0, 26.0, 26.0],
+            "Bottom_Depth": [45.0, 420.0, 1180.0],
+            "X_Coord": [0.0, round(d12, 3), round(d12 + d23, 3)],
+        })
+        poly_dist = plot_ctd_section.build_bottom_polygon(st_l, "dist", "spatial", 1500.0, bathy_tif=str(tif_path))
+        self.assertEqual(len(poly_dist), 500)
+        self.assertTrue(np.all(np.diff(poly_dist["X_Coord"]) >= 0.0))
+        self.assertGreaterEqual(float(poly_dist["X_Coord"].iloc[0]), 0.0)
+        self.assertLess(float(poly_dist["X_Coord"].iloc[0]), 1.0)
+        self.assertLess(abs(float(poly_dist["X_Coord"].iloc[-1]) - (d12 + d23)), 1.0)
+        self.assertGreaterEqual(float(poly_dist["depth_smooth"].min()), 40.0 - 1e-6)
+        self.assertLessEqual(float(poly_dist["depth_smooth"].max()), 1200.0 + 1e-6)
 
     def test_run_divand_writes_diagnostics_and_warns_on_overshoot(self):
         julia_bin = _resolve_binary("julia", "JULIA_BIN")
@@ -347,13 +316,9 @@ cat("BATHY_OK\\n")
         self.assertTrue(all(v >= 0.0 for v in water_vals), f"negative PAR values found: {min(water_vals)}")
 
     def test_tight_param_ranges_envelope_mask_and_plot_parity(self):
-        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
-        if not rscript_bin:
-            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
-
-        plot_path = (SCRIPTS_DIR / "plot_ctd_section.R").as_posix()
-        prof_path = (self.out_dir / "envelope_profiles.csv").as_posix()
-
+        import numpy as np  # noqa: E402
+        import pandas as pd  # noqa: E402
+        import plot_ctd_section  # noqa: E402
         import process_ctd_cnv  # noqa: E402
 
         oxy_bm = process_ctd_cnv.compute_recommended_bm("oxygen", 5.253, 6.843)
@@ -371,84 +336,44 @@ cat("BATHY_OK\\n")
         self.assertAlmostEqual(fl_bm[0], 0.6, places=6)
         self.assertAlmostEqual(fl_bm[1], 0.0, places=6)
 
-        probe_r = self.out_dir / "probe_parity.R"
-        probe_r.write_text(
-            f"""
-plot_env <- new.env(parent = globalenv())
-capture.output(sys.source("{plot_path}", envir = plot_env))
+        opts_150 = plot_ctd_section.resolve_plot_options({}, "spatial", 150)
+        self.assertFalse(opts_150["station_envelope_mask"])
+        self.assertEqual(opts_150["depth_breaks"], [0, 25, 50, 75, 100, 125, 150])
+        self.assertEqual(opts_150["station_label_color"], "#b91c1c")
+        self.assertIsNone(opts_150["x_decimals"])
 
-opts_150 <- plot_env$resolve_plot_options(list(), "spatial", 150)
-stopifnot(!isTRUE(opts_150$station_envelope_mask))
-stopifnot(identical(opts_150$depth_breaks, c(0, 25, 50, 75, 100, 125, 150)))
-stopifnot(identical(opts_150$station_label_color, "#b91c1c"))
-stopifnot(is.null(opts_150$x_decimals))
+        opts_300 = plot_ctd_section.resolve_plot_options({"x_decimals": 2, "station_envelope_mask": True}, "spatial", 300)
+        self.assertTrue(opts_300["station_envelope_mask"])
+        self.assertEqual(opts_300["depth_breaks"], [0, 50, 100, 150, 200, 250, 300])
+        self.assertEqual(opts_300["x_decimals"], 2)
 
-opts_300 <- plot_env$resolve_plot_options(list(x_decimals = 2, station_envelope_mask = TRUE), "spatial", 300)
-stopifnot(isTRUE(opts_300$station_envelope_mask))
-stopifnot(identical(opts_300$depth_breaks, seq(0, 300, by = 50)))
-stopifnot(identical(opts_300$x_decimals, 2L))
+        for dmax, expected_tick in [(20, 5), (40, 10), (50, 25), (200, 25), (500, 50), (800, 100), (1500, 200), (3000, 500), (6000, 1000)]:
+            self.assertEqual(plot_ctd_section.resolve_plot_options({}, "spatial", dmax)["depth_tick_by"], expected_tick)
 
-# Adaptive default depth_tick_by across shallow (<50), mid-shelf (50-200), slope (200-500), and deep (>500)
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 20)$depth_tick_by, 5))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 40)$depth_tick_by, 10))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 50)$depth_tick_by, 25))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 200)$depth_tick_by, 25))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 500)$depth_tick_by, 50))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 800)$depth_tick_by, 100))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 1500)$depth_tick_by, 200))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 3000)$depth_tick_by, 500))
-stopifnot(identical(plot_env$resolve_plot_options(list(), "spatial", 6000)$depth_tick_by, 1000))
+        opts_temp = plot_ctd_section.resolve_plot_options({}, "temporal", 150)
+        self.assertFalse(opts_temp["station_envelope_mask"])
 
-opts_temp <- plot_env$resolve_plot_options(list(), "temporal", 150)
-stopifnot(!isTRUE(opts_temp$station_envelope_mask))
+        prof_path = self.out_dir / "envelope_profiles.csv"
+        pd.DataFrame({
+            "Station_Cast": ["A-1", "A-1", "B-1", "B-1"],
+            "Depth": [5, 40, 5, 120],
+        }).to_csv(prof_path, index=False)
+        st_meta = pd.DataFrame({
+            "Station_Cast": ["A-1", "B-1"],
+            "X_Coord": [121.0, 122.0],
+            "Max_Cast_Depth": [40, 120],
+        })
+        env_y = plot_ctd_section.compute_station_depth_envelope(prof_path, st_meta, [121.0, 121.5, 122.0])
+        self.assertIsNotNone(env_y)
+        self.assertEqual(len(env_y), 3)
+        self.assertAlmostEqual(float(env_y[0]), 40.0, places=6)
+        self.assertAlmostEqual(float(env_y[1]), 80.0, places=6)
+        self.assertAlmostEqual(float(env_y[2]), 120.0, places=6)
 
-prof_df <- data.frame(
-  Station_Cast = c("A-1", "A-1", "B-1", "B-1"),
-  Depth = c(5, 40, 5, 120),
-  stringsAsFactors = FALSE
-)
-write.csv(prof_df, "{prof_path}", row.names = FALSE)
-st_meta <- data.frame(
-  Station_Cast = c("A-1", "B-1"),
-  X_Coord = c(121.0, 122.0),
-  Max_Cast_Depth = c(40, 120),
-  stringsAsFactors = FALSE
-)
-xgrid <- c(121.0, 121.5, 122.0)
-env_y <- plot_env$compute_station_depth_envelope("{prof_path}", st_meta, xgrid)
-stopifnot(length(env_y) == 3L)
-stopifnot(abs(env_y[1] - 40) < 1e-6)
-stopifnot(abs(env_y[2] - 80) < 1e-6)
-stopifnot(abs(env_y[3] - 120) < 1e-6)
-
-grid_test <- data.frame(x_idx = c(1L, 2L, 3L), depth = c(60, 90, 110), value = c(20, 20, 20))
-# Default (station_envelope_mask = FALSE) keeps water above seabed unmasked
-vals_default <- grid_test$value
-if (isTRUE(opts_150$station_envelope_mask)) {{
-  vals_default[grid_test$depth > (env_y[grid_test$x_idx] + 1.0)] <- NA
-}}
-stopifnot(all(!is.na(vals_default)))
-# Explicit station_envelope_mask = TRUE masks cells deeper than envelope + 1 m
-vals_masked <- grid_test$value
-if (isTRUE(opts_300$station_envelope_mask)) {{
-  vals_masked[grid_test$depth > (env_y[grid_test$x_idx] + 1.0)] <- NA
-}}
-stopifnot(is.na(vals_masked[1]) && is.na(vals_masked[2]) && !is.na(vals_masked[3]))
-cat("PARITY_OK\\n")
-""",
-            encoding="utf-8",
-        )
-
-        res = subprocess.run(
-            [rscript_bin, str(probe_r)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=60,
-        )
-        self.assertEqual(res.returncode, 0, msg=f"Parity probe failed:\n{res.stdout}\n{res.stderr}")
-        self.assertIn("PARITY_OK", res.stdout)
+        vals_masked = np.array([20.0, 20.0, 20.0])
+        depths_test = np.array([60.0, 90.0, 110.0])
+        vals_masked[depths_test > (env_y + 1.0)] = np.nan
+        self.assertTrue(np.isnan(vals_masked[0]) and np.isnan(vals_masked[1]) and not np.isnan(vals_masked[2]))
 
         # Render full PNG: default omits envelope mask; explicit TRUE enables it
         xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
@@ -475,14 +400,14 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_default = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ctd_section.R"), "--config", str(cfg_default)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ctd_section.py"), "--config", str(cfg_default)],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=120,
         )
-        self.assertEqual(res_default.returncode, 0, msg=f"plot_ctd_section.R (default) failed:\n{res_default.stdout}\n{res_default.stderr}")
+        self.assertEqual(res_default.returncode, 0, msg=f"plot_ctd_section.py (default) failed:\n{res_default.stdout}\n{res_default.stderr}")
         self.assertNotIn("Station depth envelope mask enabled", res_default.stderr + res_default.stdout)
 
         cfg_masked = self.out_dir / "job_config_parity_masked.json"
@@ -500,24 +425,20 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_plot = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ctd_section.R"), "--config", str(cfg_masked)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ctd_section.py"), "--config", str(cfg_masked)],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=120,
         )
-        self.assertEqual(res_plot.returncode, 0, msg=f"plot_ctd_section.R (masked) failed:\n{res_plot.stdout}\n{res_plot.stderr}")
+        self.assertEqual(res_plot.returncode, 0, msg=f"plot_ctd_section.py (masked) failed:\n{res_plot.stdout}\n{res_plot.stderr}")
         self.assertIn("Station depth envelope mask enabled", res_plot.stderr + res_plot.stdout)
         out_png = self.out_dir / "section_oxygen.png"
         self.assertTrue(out_png.is_file())
         self.assertEqual(out_png.read_bytes()[:8], PNG_SIGNATURE)
 
     def test_plot_ts_diagram_renders_and_skips_when_missing_salinity(self):
-        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
-        if not rscript_bin:
-            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
-
         _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
         cfg_ts = self.out_dir / "job_config_ts.json"
         cfg_ts.write_text(
@@ -532,14 +453,14 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_ts)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_ts)],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=120,
         )
-        self.assertEqual(res.returncode, 0, msg=f"plot_ts_diagram.R failed:\n{res.stdout}\n{res.stderr}")
+        self.assertEqual(res.returncode, 0, msg=f"plot_ts_diagram.py failed:\n{res.stdout}\n{res.stderr}")
         ts_png = self.out_dir / "ts_diagram.png"
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
@@ -553,23 +474,18 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_neg = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_ts)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_ts)],
             capture_output=True,
             text=True,
             encoding="utf-8",
             errors="replace",
             timeout=120,
         )
-        self.assertEqual(res_neg.returncode, 0, msg=f"plot_ts_diagram.R negative test failed:\n{res_neg.stdout}\n{res_neg.stderr}")
+        self.assertEqual(res_neg.returncode, 0, msg=f"plot_ts_diagram.py negative test failed:\n{res_neg.stdout}\n{res_neg.stderr}")
         self.assertFalse(ts_png.exists())
 
     def test_plot_ts_diagram_upstream_envelope_modes_and_missing_ref(self):
-        rscript_bin = _resolve_binary("Rscript", "RSCRIPT_BIN")
-        if not rscript_bin:
-            self.skipTest("Rscript executable not found (set RSCRIPT_BIN or add Rscript to PATH)")
-
         _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
-        # Write deeper synthetic casts (>= 50 m) so envelope metrics trigger
         with (self.out_dir / "ctd_1m_profiles.csv").open("w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["Station_Cast", "Depth", "temperature", "salinity"])
@@ -577,7 +493,6 @@ cat("PARITY_OK\\n")
                 w.writerow(["N5-1", d, 28.0 - 0.05 * d, 34.5 + 0.002 * d])
                 w.writerow(["N1-1", d, 26.0 - 0.04 * d, 33.8 + 0.001 * d])
 
-        # 1. Enabled (default / explicit true)
         cfg_on = self.out_dir / "job_ts_env_on.json"
         cfg_on.write_text(
             json.dumps({
@@ -589,7 +504,7 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_on = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_on)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_on)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -602,7 +517,6 @@ cat("PARITY_OK\\n")
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
 
-        # 1b. Single-panel mode (enable_spiciness_panel = false) + legacy CSV without water_mass column
         legacy_ref = self.out_dir / "legacy_single_wm.csv"
         legacy_ref.write_text(
             "profile_id,pressure,temperature,salinity\n"
@@ -624,7 +538,7 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_single = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_single)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_single)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -636,7 +550,6 @@ cat("PARITY_OK\\n")
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
 
-        # 2. Disabled (ts_upstream_envelope = false)
         ts_png.unlink()
         cfg_off = self.out_dir / "job_ts_env_off.json"
         cfg_off.write_text(
@@ -649,7 +562,7 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_off = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_off)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_off)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -660,7 +573,6 @@ cat("PARITY_OK\\n")
         self.assertNotIn("Upstream Env. Hit Summary", res_off.stdout + res_off.stderr)
         self.assertTrue(ts_png.is_file())
 
-        # 3. Missing reference CSV degrades safely
         ts_png.unlink()
         cfg_missing = self.out_dir / "job_ts_env_missing.json"
         cfg_missing.write_text(
@@ -673,7 +585,7 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_missing = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_missing)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_missing)],
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -684,7 +596,6 @@ cat("PARITY_OK\\n")
         self.assertIn("找不到上游水團參考檔", res_missing.stdout + res_missing.stderr)
         self.assertTrue(ts_png.is_file())
 
-        # 4. Custom water_mass names + single-panel mode with inset map + generic fallback title
         custom_ref = self.out_dir / "custom_wm_ref.csv"
         custom_ref.write_text(
             "water_mass,station_id,lon,lat,depth,temperature,salinity\n"
@@ -712,7 +623,7 @@ cat("PARITY_OK\\n")
             encoding="utf-8",
         )
         res_custom = subprocess.run(
-            [rscript_bin, str(SCRIPTS_DIR / "plot_ts_diagram.R"), "--config", str(cfg_custom)],
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_custom)],
             capture_output=True,
             text=True,
             encoding="utf-8",

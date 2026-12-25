@@ -1,6 +1,6 @@
 # Northern Taiwan Shelf-to-Kuroshio Demo (`odb_ctd15moa`)
 
-A self-contained, de-identified 5-station NW→SE hydrographic transect across the East China Sea shelf break into the Kuroshio northeast of Taiwan, encoded into authentic Sea-Bird SBE 911plus `.hex` + `.XMLCON` files for end-to-end verification with `DatCnvW.exe`, `DIVAnd`, `plot_ctd_section.R`, and `plot_ts_diagram.R`.
+A self-contained, de-identified 5-station NW→SE hydrographic transect across the East China Sea shelf break into the Kuroshio northeast of Taiwan, encoded into authentic Sea-Bird SBE 911plus `.hex` + `.XMLCON` files for end-to-end verification with `DatCnvW.exe`, `DIVAnd`, `plot_ctd_section.py`, and `plot_ts_diagram.py`.
 
 ## Data Source & Citation
 

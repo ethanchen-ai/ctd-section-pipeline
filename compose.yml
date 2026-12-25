@@ -10,7 +10,6 @@ services:
       - ./:/workspace
     working_dir: /workspace
     environment:
-      - RSCRIPT_BIN=Rscript
       - JULIA_BIN=julia
     command: ["--config", "./job_config.json", "--step", "all"]
 

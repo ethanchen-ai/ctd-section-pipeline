@@ -40,7 +40,7 @@ $$J(\phi) = \sum_{i=1}^{N} \frac{\left(\phi(\mathbf{x}_i) - d_i\right)^2}{\epsil
 
 ## 4. 各水文感測器參數最佳配置表
 
-針對不同物理特性的海洋感測器，本系統於 `process_ctd_cnv.R` 動態生成專屬的 `diva_settings.csv`：
+針對不同物理特性的海洋感測器，本系統於 `process_ctd_cnv.py` 動態生成專屬的 `diva_settings.csv`：
 
 | 水文參數 | 長度比率 (`len_x_ratio`) | 垂直長度 (`len_y_m`) | 誤差比 (`epsilon2`) | 海洋動力學考量 |
 | :--- | :---: | :---: | :---: | :--- |

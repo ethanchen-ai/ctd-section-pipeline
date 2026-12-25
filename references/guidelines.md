@@ -43,15 +43,18 @@ flowchart TD
 
 ---
 
-## 3. Sea-Bird CLI (`DatCnvW.exe`) 呼叫規範與除錯
+## 3. Sea-Bird CLI 7 步驟處理鏈與呼叫規範 (詳細請參閱 docs/sbe_processing.md)
 
+- **處理模式與 7 步驟鏈**：
+  - 執行前可用 `python scripts/ensure_seabird_cli.py --check` 檢核所有 7 個模組（`DatCnvW`, `FilterW`, `AlignCTDW`, `CellTMW`, `LoopEditW`, `DeriveW`, `BinAvgW`）。
+  - `standard_sbe`（預設）依序執行 7 步驟處理鏈，並依 `.XMLCON` 動態偵測感測器（無 SBE 43 溶氧感測器之測站亦不會失敗），最終以 `BinAvgW` (`BinType=2`, meters) 完成 1 m 分層；`datcnv_only` 僅執行 `DatCnvW.exe`。詳細規範與官方手冊連結請參閱 [`docs/sbe_processing.md`](../docs/sbe_processing.md)。
 - **命令列語法禁忌**：
   - Sea-Bird Windows CLI 工具之參數開關 **嚴禁使用冒號**！
   - **正確語法**：
     ```powershell
     DatCnvW.exe /p"<psa_path>" /c"<xmlcon_path>" /i"<hex_path>" /o"<out_dir>" /f"<out_name>" /s
     ```
-  - **錯誤語法**：`/c:"..."` 或 `/p:"..."` 會被 Sea-Bird 解析為包含冒號的非法檔名，導致背景跳出無窮等待的 GUI 錯誤對話框（Modal Dialog）而卡死行程。
+  - **錯誤語法**：`/c:"..."` 或 `/p:"..."` 會被 Sea-Bird 解析為包含冒號的非法檔名，導致背景跳出無窮等待的 GUI 錯誤對話框（Modal Dialog）而卡死行程（`process_ctd_cnv.py` 亦內建純 Python `ctypes` Win32 對話框擷取與逾時保護）。
 - **自動 PSA 生成規範 (`DatCnv.psa`)**：
   - `Depth`（`CalcID="17"`）內部必須包含 `<Latitude value="25.000000" />` 子元素。
   - `PAR/Logarithmic, Satlantic` 之 `CalcID="201"`、`UnitID="-1"`，必須包含 `<PAR_Units value="0" />`。

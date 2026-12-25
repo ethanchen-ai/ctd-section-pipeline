@@ -66,19 +66,12 @@ def find_executable(name: str, env_var: str = None) -> str:
     if found:
         return found
     # 常見 Windows 預設路徑備援
-    if sys.platform == "win32":
-        if name.lower() == "rscript":
-            for d in [Path(r"C:\Program Files\R"), Path(r"C:\Program Files (x86)\R")]:
-                if d.exists():
-                    r_exes = list(d.glob("R-*/bin/Rscript.exe"))
-                    if r_exes:
-                        return str(r_exes[-1])
-        elif name.lower() == "julia":
-            local_julia = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"
-            if local_julia.exists():
-                j_exes = list(local_julia.glob("Julia*/bin/julia.exe"))
-                if j_exes:
-                    return str(j_exes[-1])
+    if sys.platform == "win32" and name.lower() == "julia":
+        local_julia = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs"
+        if local_julia.exists():
+            j_exes = list(local_julia.glob("Julia*/bin/julia.exe"))
+            if j_exes:
+                return str(j_exes[-1])
     return name
 
 
@@ -796,7 +789,6 @@ def main():
     script_dir = Path(__file__).resolve().parent
     load_env(script_dir)
 
-    rscript_bin = find_executable("Rscript", "RSCRIPT_BIN")
     julia_bin = find_executable("julia", "JULIA_BIN")
     python_bin = sys.executable
 
@@ -1082,18 +1074,18 @@ def main():
                 _atomic_write_json(resolved_cfg_file, cfg)
             except Exception as exc:
                 emit_failure_and_exit("plot", f"自動擷取 bottle_points.csv 失敗: {exc}", log_dir=logs_dir)
-        plot_r = script_dir / "plot_ctd_section.R"
+        plot_py = script_dir / "plot_ctd_section.py"
         ts_post_cmd = None
         if should_generate_ts_diagram(output_dir, cfg.get("selected_params"), cfg.get("enable_ts_diagram")):
-            ts_r = script_dir / "plot_ts_diagram.R"
+            ts_py = script_dir / "plot_ts_diagram.py"
             ts_post_cmd = (
-                [rscript_bin, str(ts_r), "--config", str(resolved_cfg_file)],
+                [sys.executable, str(ts_py), "--config", str(resolved_cfg_file)],
                 "Step 3.2: 繪製 T-S 溫鹽水團分佈圖",
                 "plot_ts.log",
             )
         execute_stage(
             "plot",
-            [rscript_bin, str(plot_r), "--config", str(resolved_cfg_file)],
+            [sys.executable, str(plot_py), "--config", str(resolved_cfg_file)],
             "Step 3: 繪製出版級 ODV 斷面圖",
             "plot.log",
             post_cmd=ts_post_cmd,

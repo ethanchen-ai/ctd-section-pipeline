@@ -189,12 +189,35 @@ def _fetch_url_text(url: str, timeout: int = 120) -> str:
 
 
 def download_etopo_erddap(w: float, e: float, s: float, n: float, dest: Path) -> Path:
-    url = (
-        "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s.csv"
-        f"?z%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D"
-    )
-    print(f'[Bathymetry] 下載 NOAA ETOPO 2022 (15") : {url}', flush=True)
-    text = _fetch_url_text(url, timeout=180)
+    endpoints = [
+        (
+            "NOAA ETOPO 2022 (15\")",
+            "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s.csv"
+            f"?z%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D",
+            25,
+        ),
+        (
+            "NOAA ETOPO1 (1') mirror",
+            "https://upwell.pfeg.noaa.gov/erddap/griddap/etopo180.csv"
+            f"?altitude%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D",
+            45,
+        ),
+    ]
+    text = ""
+    last_err: Exception | None = None
+    for label, url, tout in endpoints:
+        print(f"[Bathymetry] 下載 {label} : {url}", flush=True)
+        try:
+            text = _fetch_url_text(url, timeout=tout)
+            if len([ln for ln in text.splitlines() if ln.strip()]) >= 3:
+                break
+        except Exception as err:
+            last_err = err
+            print(f"[Bathymetry] {label} 連線失敗，嘗試備援鏡像: {err}", flush=True)
+            text = ""
+    if not text:
+        raise last_err or ValueError("所有 ERDDAP 地形鏡像皆無法下載")
+
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     if len(lines) < 3:
         raise ValueError("ERDDAP CSV 回傳資料列不足")
@@ -206,9 +229,19 @@ def download_etopo_erddap(w: float, e: float, s: float, n: float, dest: Path) ->
         parts = ln.split(",")
         if len(parts) < 3:
             continue
-        lat_vals.append(float(parts[0]))
-        lon_vals.append(float(parts[1]))
-        z_vals.append(float(parts[2]))
+        try:
+            la = float(parts[0])
+            lo = float(parts[1])
+            zv = float(parts[2])
+        except ValueError:
+            continue
+        if math.isfinite(la) and math.isfinite(lo) and math.isfinite(zv):
+            lat_vals.append(la)
+            lon_vals.append(lo)
+            z_vals.append(zv)
+
+    if not z_vals:
+        raise ValueError("ERDDAP CSV 未包含有效地形高程數值")
 
     uniq_lats = np.unique(lat_vals)
     uniq_lons = np.unique(lon_vals)

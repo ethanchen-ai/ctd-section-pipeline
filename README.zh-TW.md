@@ -3,7 +3,6 @@
 [English](./README.md) | **繁體中文**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![R: >= 4.2.0](https://img.shields.io/badge/R-%3E%3D%204.2.0-blue.svg)](https://www.r-project.org/)
 [![Julia: >= 1.9](https://img.shields.io/badge/Julia-%3E%3D%201.9-purple.svg)](https://julialang.org/)
 [![Python: >= 3.8](https://img.shields.io/badge/Python-%3E%3D%203.8-brightgreen.svg)](https://www.python.org/)
 
@@ -25,12 +24,15 @@
 
 ```
 ctd-section-pipeline/
-├── Dockerfile               # [Docker] 容器化環境映像檔 (R + Julia + Python)
+├── Dockerfile               # [Docker] 容器化環境映像檔 (Python + Julia)
 ├── compose.yml              # [Docker Compose] 一鍵容器化執行配置
 ├── .env.example             # 外部路徑與直譯器設定樣板
 ├── SKILL.md                 # Agent 主決策大腦 (含觸發時機與核心 Workflow)
 ├── docs/                    # 專案詳細演算法與技術說明文件
-│   └── divand_algorithm.md  # Julia DIVAnd 演算法與參數詳細解析文件
+│   ├── divand_algorithm.md  # Julia DIVAnd 演算法與參數詳細解析文件
+│   ├── sbe_processing.md    # Sea-Bird SBE Data Processing CLI 整合與防呆機制
+│   ├── ts_spiciness.md      # T-S 水團包絡線與等密度面辣度 (π) 科學方法與引用文獻
+│   └── images/              # 中文工作流與檢核圖解
 ├── examples/                # 公開測試範例
 │   └── odb_ctd15moa/        # 北台灣陸棚至黑潮 5 站 .hex + .XMLCON 與 ODB-CTD15MOA-CR.docx
 ├── references/              # 領域知識庫 (資料優先級、CLI 除錯、上游水團包絡線)
@@ -49,8 +51,8 @@ ctd-section-pipeline/
     ├── process_ctd_cnv.py    # SBE 轉檔、下放濾除與 1m 網格化
     ├── ensure_julia_divand.py# Julia 與 DIVAnd.jl 套件自檢
     ├── run_divand_section.jl# Julia 二維變分插值 (支援各參數專屬長度設定)
-    ├── plot_ctd_section.R   # ODV 斷面圖出圖 (含測站觀測軌跡虛線)
-    └── plot_ts_diagram.R    # T-S 與等密度面辣度 (π) 雙面板圖 (含多水團上游包絡線)
+    ├── plot_ctd_section.py  # ODV 斷面圖出圖 (Pure Python + Matplotlib)
+    └── plot_ts_diagram.py   # T-S 與等密度面辣度 (π) 雙面板圖 (含多水團上游包絡線)
 ```
 
 ---
@@ -69,13 +71,21 @@ ctd-section-pipeline/
 
 ## 安裝與前置需求
 
-- **執行環境**：需 Python 3.8+、R 4.2.0+、Julia 1.9+，或透過 [`compose.yml`](./compose.yml) 使用 Docker。`.docx` CR Table 支援 Windows / macOS / Linux / Docker 跨平台原生解析；僅舊版 `.doc` 需 Windows Microsoft Word 與 `pywin32`。
+- **執行環境**：需 Python 3.8+ 與 Julia 1.9+，或透過 [`compose.yml`](./compose.yml) 使用 Docker。`.docx` CR Table 支援 Windows / macOS / Linux / Docker 跨平台原生解析；僅舊版 `.doc` 需 Windows Microsoft Word 與 `pywin32`。
 - **Sea-Bird `.hex` 轉檔工具（`.cnv` 檔免安裝）**：若輸入為原始 `.hex` 檔，需於 Windows 安裝 **Sea-Bird SBE Data Processing**（[官方下載頁面](https://www.seabird.com/software#software-listing)），並可執行以下指令檢查 7 步驟 CLI 模組狀態：
   ```bash
   python scripts/ensure_seabird_cli.py --check
   ```
-  - `sbe_processing_mode: "standard_sbe"`（預設，依 Sea-Bird 7.26.8 手冊與臺大海洋中心 ODB SBE 9plus + SBE 43 SOP）：依序執行 7 步驟 CLI 鏈（`DatCnvW` → `FilterW` → `AlignCTDW` → `CellTMW` → `LoopEditW` → `DeriveW` → `BinAvgW`），預設使用內建 `templates/psa/`（或以 `sbe_psa_dir` 指定自訂 `.psa` 目錄）。
+  - `sbe_processing_mode: "standard_sbe"`（預設，依 [Sea-Bird SBE Data Processing 7.26.8 手冊](https://242648281.fs1.hubspotusercontent-na2.net/hubfs/242648281/Product%20Assets/SBE%2049/Manuals/manual-Seassoft_DataProcessing_7268.pdf)，詳見 [`docs/sbe_processing.md`](./docs/sbe_processing.md)）：依序執行 7 步驟 CLI 鏈（`DatCnvW` → `FilterW` → `AlignCTDW` → `CellTMW` → `LoopEditW` → `DeriveW` → `BinAvgW`），預設使用內建 `templates/psa/`（或以 `sbe_psa_dir` 指定自訂 `.psa` 目錄）。
   - `sbe_processing_mode: "datcnv_only"`：保留舊版／快速檢視單步 `DatCnvW.exe` 轉檔（預先平均之氣候態資料如 `examples/odb_ctd15moa/job_config.json` 明確設為此模式）。
+
+---
+
+## 系統架構與檢核流程圖解
+
+![CTD Section Pipeline 端到端工作流程](./docs/images/CTD-section-workflow.png)
+
+![CTD Section Pipeline 自動化品質檢核與防呆泳道圖](./docs/images/CTD-checks-swimlane.png)
 
 ---
 
@@ -114,7 +124,7 @@ python scripts/run_pipeline.py --config ./job_config.json
 執行完成後，打開 `./cruise_data/output/` 資料夾查看成果圖表：
 - **`section_ALL_combined.png`**：所有選定參數的出版級合併大圖（包含溫、鹽、螢光、溶氧等）。
 - **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
-- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.R` 產出 T–S 多水團上游包絡線與等密度面辣度（$\pi$ vs. $\sigma_\theta$）雙面板圖（若環境具 `sf`/`rnaturalearth` 亦自動附位置小地圖；完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。
+- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.py` 產出 T–S 多水團上游包絡線與等密度面辣度（$\pi$ vs. $\sigma_\theta$）雙面板圖（含自動位置小地圖；科學方法詳見 [`docs/ts_spiciness.md`](./docs/ts_spiciness.md)、完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。
 - **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
 
 > **進階功能**：`run_divand_section.jl` 對 `par` 與 `fluorescence` 自動採用對數空間變分內插並於 `diva_diagnostics.json` 區分 `physical_violation` 與 `mild_overshoot`；`job_config.json` 支援 `bottle_list_xlsx` 於 `plot` 前自動擷取 `bottle_points.csv`；`scripts/fill_bottle_list.py --allow-partial` 支援航次尚未全數採樣完成時僅填入已存在測站。
@@ -138,8 +148,8 @@ python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --
 python scripts/run_pipeline.py --config ./job_config.json --step plot
 ```
 
-#### Docker 容器化執行 (免裝 R/Julia/GDAL)
-如果不想在主機安裝 R、Julia 與 GDAL 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。`.docx` 檔可在 Windows / macOS / Linux / Docker 跨平台原生解析（免 Word COM）；僅舊版 `.doc` 需先於 Windows 透過 Word COM 產出 `cr_metadata.csv`（或轉存為 `.docx`）。此外 Linux 容器無法執行 Windows 版 Sea-Bird `DatCnvW.exe`，使用 Docker 時請提供已轉檔的 `.cnv` 檔：
+#### Docker 容器化執行 (免裝本機 Python/Julia)
+如果不想在主機安裝 Python 與 Julia 環境，可透過 Docker 執行（預設讀取 `./job_config.json`）。`.docx` 檔可在 Windows / macOS / Linux / Docker 跨平台原生解析（免 Word COM）；僅舊版 `.doc` 需先於 Windows 透過 Word COM 產出 `cr_metadata.csv`（或轉存為 `.docx`）。此外 Linux 容器無法執行 Windows 版 Sea-Bird `DatCnvW.exe`，使用 Docker 時請提供已轉檔的 `.cnv` 檔：
 ```bash
 docker compose up --build
 ```
