@@ -294,13 +294,13 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
     }
 
 
-def _get_depth_cmap():
-    try:
-        import cmocean  # type: ignore
-
-        return cmocean.cm.deep
-    except ImportError:
-        return plt.get_cmap("viridis_r")
+def _station_color_map(casts: list[str]) -> dict[str, str]:
+    """Assign each station a distinct, high-contrast publication color."""
+    base_5 = ["#d12c4f", "#f17829", "#c99014", "#1c7bb8", "#223a8c"]
+    if len(casts) <= len(base_5):
+        return dict(zip(casts, base_5[: len(casts)]))
+    extra = _hue_palette(len(casts) - len(base_5))
+    return dict(zip(casts, base_5 + extra))
 
 
 def _build_display_labels(cast_values: pd.Series) -> dict[str, str]:
@@ -399,6 +399,7 @@ def _draw_inset_map(
     ax_parent: plt.Axes,
     out_dir: Path,
     stn_coords: pd.DataFrame,
+    stn_colors: dict[str, str],
     upstream_env: dict[str, Any] | None,
     wm_palette: dict[str, str],
     bathy_tif: str | None,
@@ -450,14 +451,15 @@ def _draw_inset_map(
 
     stn_ord = stn_coords.sort_values("lon")
     ax_in.plot(stn_ord["lon"], stn_ord["lat"], color="#0f172a", linewidth=0.9, zorder=4)
+    diamond_cols = [stn_colors.get(str(sc), "#fbbf24") for sc in stn_ord["Station_Cast"]]
     ax_in.scatter(
         stn_ord["lon"],
         stn_ord["lat"],
         marker="D",
-        s=18,
-        facecolor="#fbbf24",
-        edgecolor="#0f172a",
-        linewidth=0.6,
+        s=24,
+        c=diamond_cols,
+        edgecolor="#1a1a1a",
+        linewidth=0.7,
         zorder=5,
     )
 
@@ -502,62 +504,7 @@ def _draw_inset_map(
         sp.set_color("#475569")
 
 
-def _place_station_labels(ax: plt.Axes, stn_df: pd.DataFrame, xlim: tuple[float, float], ylim: tuple[float, float]) -> None:
-    """Place surface station labels with simple repulsive offset to prevent overlaps."""
-    halo = [pe.withStroke(linewidth=2.2, foreground="white")]
-    x_span = max(xlim[1] - xlim[0], 1e-6)
-    y_span = max(ylim[1] - ylim[0], 1e-6)
-    placed: list[tuple[float, float]] = []
 
-    pts = stn_df.sort_values("salinity").reset_index(drop=True)
-    for idx, row in pts.iterrows():
-        sx = float(row["salinity"])
-        ty = float(row["temperature"])
-        lbl = str(row.get("Display_Label") or row["Station_Cast"])
-
-        # Candidate offsets in normalized (dx, dy) axes units
-        candidates = [
-            (0.0, 0.04),
-            (-0.04, 0.04),
-            (0.04, 0.04),
-            (0.0, -0.05),
-            (-0.05, -0.04),
-            (0.05, -0.04),
-            (-0.06, 0.02),
-            (0.06, 0.02),
-        ]
-        best_xy = (sx, ty + 0.04 * y_span)
-        best_score = -1.0
-        for dx_n, dy_n in candidates:
-            cx = sx + dx_n * x_span
-            cy = ty + dy_n * y_span
-            if not (xlim[0] + 0.03 * x_span <= cx <= xlim[1] - 0.03 * x_span):
-                continue
-            if not (ylim[0] + 0.03 * y_span <= cy <= ylim[1] - 0.03 * y_span):
-                continue
-            if not placed:
-                best_xy = (cx, cy)
-                break
-            min_d = min(math.hypot((cx - px) / x_span, (cy - py) / y_span) for px, py in placed)
-            if min_d > best_score:
-                best_score = min_d
-                best_xy = (cx, cy)
-
-        placed.append(best_xy)
-        ax.annotate(
-            lbl,
-            xy=(sx, ty),
-            xytext=best_xy,
-            ha="center",
-            va="center",
-            fontsize=8.2,
-            fontweight="bold",
-            color="#0f172a",
-            bbox=dict(boxstyle="round,pad=0.16", facecolor="white", edgecolor="#64748b", linewidth=0.5, alpha=0.92),
-            arrowprops=dict(arrowstyle="-", color="#475569", lw=0.6, shrinkA=2, shrinkB=2),
-            path_effects=halo,
-            zorder=8,
-        )
 
 
 def run_plot_ts_diagram(config_path: str | Path) -> str | None:
@@ -706,7 +653,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     subtitle_txt = (f"{clim_label}  |  " if clim_label else "") + f"{n_casts} casts ({d_lo}-{d_hi} m)"
 
     # Create single-panel figure
-    fig, ax_ts = plt.subplots(1, 1, figsize=(9.2, 6.6), dpi=300)
+    fig, ax_ts = plt.subplots(1, 1, figsize=(9.6, 6.4), dpi=300)
 
     # =========================================================================
     # Panel A: T-S Diagram
@@ -745,22 +692,34 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             txt.set_fontweight("bold")
             txt.set_path_effects(halo_iso)
 
-    for _, grp in df.groupby("Station_Cast"):
-        ax_ts.plot(grp["salinity"], grp["temperature"], color="#595959", linewidth=0.75, alpha=0.6, zorder=3)
-
-    depth_cmap = _get_depth_cmap()
-    sc = ax_ts.scatter(
-        df["salinity"],
-        df["temperature"],
-        c=df["Depth"],
-        cmap=depth_cmap,
-        s=18,
-        alpha=0.92,
-        edgecolors="none",
-        zorder=4,
-    )
-
-    _place_station_labels(ax_ts, stn_labels, xlim_use, ylim_use)
+    stn_list = sorted(df["Station_Cast"].unique())
+    stn_colors = _station_color_map(stn_list)
+    stn_handles: list[Any] = []
+    for stn_name in stn_list:
+        grp = df[df["Station_Cast"] == stn_name]
+        col = stn_colors[stn_name]
+        disp_lbl = disp_label_map.get(stn_name, stn_name)
+        (line_h,) = ax_ts.plot(
+            grp["salinity"],
+            grp["temperature"],
+            color=col,
+            linewidth=2.2,
+            alpha=0.92,
+            label=disp_lbl,
+            zorder=4,
+        )
+        stn_handles.append(line_h)
+        surf = stn_labels[stn_labels["Station_Cast"] == stn_name]
+        if len(surf) > 0:
+            ax_ts.scatter(
+                surf["salinity"],
+                surf["temperature"],
+                color=col,
+                s=30,
+                edgecolor="white",
+                linewidth=0.6,
+                zorder=5,
+            )
 
     ax_ts.set_xlim(xlim_use)
     ax_ts.set_ylim(ylim_use)
@@ -772,22 +731,33 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
         sp.set_linewidth(0.9)
         sp.set_color("#1a1a1a")
 
-    cb = fig.colorbar(sc, ax=ax_ts, fraction=0.036, pad=0.025, aspect=26)
-    cb.ax.invert_yaxis()
-    cb.set_label("Depth (m)", fontweight="bold", fontsize=9.5)
-    cb.ax.tick_params(labelsize=8.5, direction="out", length=3, width=0.7)
-    cb.outline.set_linewidth(0.8)
+    leg_stn = ax_ts.legend(
+        handles=stn_handles,
+        title="Stations",
+        bbox_to_anchor=(1.02, 1.0),
+        loc="upper left",
+        borderaxespad=0.0,
+        fontsize=8.5,
+        title_fontsize=9.0,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.95,
+        edgecolor="#cbd5e1",
+    )
+    ax_ts.add_artist(leg_stn)
 
     if env_handles:
         ax_ts.legend(
             handles=env_handles,
             title="Upstream Ref.",
-            loc="upper right",
-            fontsize=7.8,
-            title_fontsize=8.2,
+            bbox_to_anchor=(1.02, 0.66),
+            loc="upper left",
+            borderaxespad=0.0,
+            fontsize=8.0,
+            title_fontsize=8.5,
             frameon=True,
             facecolor="white",
-            framealpha=0.9,
+            framealpha=0.95,
             edgecolor="#cbd5e1",
         )
 
@@ -800,7 +770,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
     if stn_coords is not None and len(stn_coords) > 0:
         stn_coords["Display_Label"] = stn_coords["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
-        _draw_inset_map(ax_ts, out_dir, stn_coords, upstream_env, wm_palette, bathy_tif)
+        _draw_inset_map(ax_ts, out_dir, stn_coords, stn_colors, upstream_env, wm_palette, bathy_tif)
 
     fig.suptitle(plot_title, fontweight="bold", fontsize=13.5, y=0.975)
     fig.text(0.5, 0.922, subtitle_txt, ha="center", va="top", fontsize=9.5, color="#475569")
