@@ -295,12 +295,20 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
 
 
 def _station_color_map(casts: list[str]) -> dict[str, str]:
-    """Assign each station a distinct, high-contrast publication color."""
-    base_5 = ["#d12c4f", "#f17829", "#c99014", "#1c7bb8", "#223a8c"]
-    if len(casts) <= len(base_5):
-        return dict(zip(casts, base_5[: len(casts)]))
-    extra = _hue_palette(len(casts) - len(base_5))
-    return dict(zip(casts, base_5 + extra))
+    """Assign each station a maximally contrasting qualitative color (alternating hues)."""
+    palette = [
+        "#D62728",  # Crimson Red
+        "#1F77B4",  # Royal Blue
+        "#009E73",  # Emerald Teal-Green
+        "#E67E22",  # Vivid Orange
+        "#7B2CBF",  # Deep Purple
+        "#8C564B",  # Warm Brown
+        "#E377C2",  # Magenta
+        "#17BECF",  # Cyan
+        "#BCBD22",  # Olive
+        "#34495E",  # Charcoal Slate
+    ]
+    return {cast: palette[i % len(palette)] for i, cast in enumerate(casts)}
 
 
 def _build_display_labels(cast_values: pd.Series) -> dict[str, str]:
