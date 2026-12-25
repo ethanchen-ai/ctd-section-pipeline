@@ -303,6 +303,22 @@ def _get_depth_cmap():
         return plt.get_cmap("viridis_r")
 
 
+def _build_display_labels(cast_values: pd.Series) -> dict[str, str]:
+    """Map Station_Cast to Station name when each station appears once, else keep Station_Cast."""
+    unique_casts = [str(c) for c in cast_values.dropna().unique()]
+    base_map: dict[str, str] = {}
+    base_counts: dict[str, int] = {}
+    for sc in unique_casts:
+        if "-" in sc:
+            base, suffix = sc.rsplit("-", 1)
+            st_base = base if (base and suffix.isdigit()) else sc
+        else:
+            st_base = sc
+        base_map[sc] = st_base
+        base_counts[st_base] = base_counts.get(st_base, 0) + 1
+    return {sc: (base_map[sc] if base_counts[base_map[sc]] == 1 else sc) for sc in unique_casts}
+
+
 def _extract_station_coords(out_dir: Path, raw_df: pd.DataFrame, cast_col: str) -> pd.DataFrame | None:
     sum_path = out_dir / "station_summary.csv"
     if sum_path.is_file():
@@ -445,6 +461,31 @@ def _draw_inset_map(
         zorder=5,
     )
 
+    halo_in = [pe.withStroke(linewidth=1.8, foreground="white")]
+    x_span_in = max(map_xlim[1] - map_xlim[0], 1e-6)
+    y_span_in = max(map_ylim[1] - map_ylim[0], 1e-6)
+    for _, r in stn_ord.iterrows():
+        lbl_txt = str(r.get("Display_Label") or r["Station_Cast"])
+        lon_v = float(r["lon"])
+        lat_v = float(r["lat"])
+        dx_pt = -3.5 if lon_v > map_xlim[1] - 0.08 * x_span_in else 3.0
+        dy_pt = -4.0 if lat_v > map_ylim[1] - 0.05 * y_span_in else 3.5
+        ha_in = "right" if dx_pt < 0 else "left"
+        va_in = "top" if dy_pt < 0 else "bottom"
+        ax_in.annotate(
+            lbl_txt,
+            xy=(lon_v, lat_v),
+            xytext=(dx_pt, dy_pt),
+            textcoords="offset points",
+            ha=ha_in,
+            va=va_in,
+            fontsize=7.2,
+            fontweight="bold",
+            color="#0f172a",
+            path_effects=halo_in,
+            zorder=6,
+        )
+
     ax_in.set_xlim(map_xlim)
     ax_in.set_ylim(map_ylim)
     ax_in.set_aspect(1.0 / cos_lat)
@@ -472,7 +513,7 @@ def _place_station_labels(ax: plt.Axes, stn_df: pd.DataFrame, xlim: tuple[float,
     for idx, row in pts.iterrows():
         sx = float(row["salinity"])
         ty = float(row["temperature"])
-        lbl = str(row["Station_Cast"])
+        lbl = str(row.get("Display_Label") or row["Station_Cast"])
 
         # Candidate offsets in normalized (dx, dy) axes units
         candidates = [
@@ -636,7 +677,9 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     key_breaks_in = [kb for kb in key_breaks if sig_min <= kb <= sig_max]
     reg_breaks = [round(float(rb), 4) for rb in reg_breaks if not any(abs(rb - kb) < 1e-6 for kb in key_breaks_in)]
 
+    disp_label_map = _build_display_labels(df["Station_Cast"])
     stn_labels = df.sort_values("Depth").groupby("Station_Cast", as_index=False).first()
+    stn_labels["Display_Label"] = stn_labels["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
 
     # Titles & subtitle
     raw_ts_title = str(cfg.get("ts_plot_title") or "").strip()
@@ -756,6 +799,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             bathy_tif = str(cached_tifs[0])
     stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
     if stn_coords is not None and len(stn_coords) > 0:
+        stn_coords["Display_Label"] = stn_coords["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
         _draw_inset_map(ax_ts, out_dir, stn_coords, upstream_env, wm_palette, bathy_tif)
 
     fig.suptitle(plot_title, fontweight="bold", fontsize=13.5, y=0.975)
