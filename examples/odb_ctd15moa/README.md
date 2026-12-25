@@ -47,4 +47,4 @@ Outputs are written to `examples/odb_ctd15moa/output/` (gitignored).
 
 ![Northern Taiwan Shelf to Kuroshio Section Preview](./preview_section.png)
 
-![Northern Taiwan Shelf to Kuroshio T-S & Spiciness Preview](./preview_ts_diagram.png)
+![Northern Taiwan Shelf to Kuroshio T-S Preview](./preview_ts_diagram.png)

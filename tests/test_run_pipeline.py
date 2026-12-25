@@ -868,7 +868,6 @@ class TestRunPipelineP1(unittest.TestCase):
                 "ts_water_masses": "ne_taiwan_kuroshio",
                 "ts_season_overlay": "both",
                 "ts_upstream_envelope": True,
-                "enable_spiciness_panel": True,
             }),
             encoding="utf-8",
         )
