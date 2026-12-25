@@ -14,7 +14,7 @@ import json
 import math
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import matplotlib
 
@@ -330,11 +330,14 @@ def _extract_station_coords(out_dir: Path, raw_df: pd.DataFrame, cast_col: str) 
         try:
             sum_df = pd.read_csv(sum_path, encoding="utf-8-sig")
             if {"Station_Cast", "Longitude", "Latitude"}.issubset(sum_df.columns):
-                coords = pd.DataFrame({
+                data: dict[str, Any] = {
                     "Station_Cast": sum_df["Station_Cast"].astype(str),
                     "lon": pd.to_numeric(sum_df["Longitude"], errors="coerce"),
                     "lat": pd.to_numeric(sum_df["Latitude"], errors="coerce"),
-                }).dropna(subset=["lon", "lat"])
+                }
+                if "X_Coord" in sum_df.columns:
+                    data["X_Coord"] = pd.to_numeric(sum_df["X_Coord"], errors="coerce")
+                coords = pd.DataFrame(data).dropna(subset=["lon", "lat"])
                 if len(coords) > 0:
                     return coords
         except Exception:
@@ -351,6 +354,22 @@ def _extract_station_coords(out_dir: Path, raw_df: pd.DataFrame, cast_col: str) 
         if len(coords) > 0:
             return coords
     return None
+
+
+def _order_station_casts(casts: Iterable[str], stn_coords: pd.DataFrame | None) -> list[str]:
+    """Order unique Station_Cast values by X_Coord ascending when available, else alphabetically."""
+    unique_casts = sorted({str(c) for c in casts})
+    if stn_coords is None or "X_Coord" not in stn_coords.columns:
+        return unique_casts
+    x_map: dict[str, float] = {}
+    for _, row in stn_coords.iterrows():
+        sc = str(row["Station_Cast"])
+        xv = row["X_Coord"]
+        if pd.notna(xv) and math.isfinite(float(xv)) and sc not in x_map:
+            x_map[sc] = float(xv)
+    if not x_map:
+        return unique_casts
+    return sorted(unique_casts, key=lambda sc: (0, x_map[sc], sc) if sc in x_map else (1, 0.0, sc))
 
 
 _NE_TAIWAN_LAT_BOUNDS = (23.5, 27.5)
@@ -562,7 +581,10 @@ def _draw_inset_map(
                 zorder=3,
             )
 
-    stn_ord = stn_coords.sort_values("lon")
+    if "X_Coord" in stn_coords.columns and stn_coords["X_Coord"].notna().any():
+        stn_ord = stn_coords.sort_values(["X_Coord", "lon"], kind="mergesort")
+    else:
+        stn_ord = stn_coords.sort_values("lon")
     ax_in.plot(stn_ord["lon"], stn_ord["lat"], color="#0f172a", linewidth=0.9, zorder=4)
     diamond_cols = [stn_colors.get(str(sc), "#fbbf24") for sc in stn_ord["Station_Cast"]]
     ax_in.scatter(
@@ -856,7 +878,8 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             txt.set_fontweight("bold")
             txt.set_path_effects(halo_iso)
 
-    stn_list = sorted(df["Station_Cast"].unique())
+    stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
+    stn_list = _order_station_casts(df["Station_Cast"].unique(), stn_coords)
     stn_colors = _station_color_map(stn_list)
     stn_handles: list[Any] = []
     for stn_name in stn_list:
@@ -953,7 +976,6 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             if cand_bathy.is_file():
                 bathy_tif = str(cand_bathy)
                 break
-    stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
     if stn_coords is not None and len(stn_coords) > 0:
         stn_coords["Display_Label"] = stn_coords["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
         map_bottom = 0.04

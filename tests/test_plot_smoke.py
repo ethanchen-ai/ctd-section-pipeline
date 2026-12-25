@@ -604,6 +604,122 @@ class TestPlotSmoke(unittest.TestCase):
         self.assertEqual(plot_style.choose_degree_tick_step(1.2), 0.5)
         self.assertEqual(plot_style.choose_degree_tick_step(0.5), 0.25)
 
+    def test_smart_short_station_labels_and_collision_fallback(self):
+        import matplotlib.pyplot as plt  # noqa: E402
+        import download_bathymetry  # noqa: E402
+        import plot_style  # noqa: E402
+
+        # Existing clean-ID behavior preserved
+        self.assertEqual(
+            plot_style.format_station_labels(["N1-1", "N2-1", "N5-1"]),
+            ["St.1", "St.2", "St.5"],
+        )
+        self.assertEqual(
+            plot_style.format_station_labels(["4-3", "1A-1", "K-1", "0452-1"]),
+            ["St.4", "St.1A", "St.K", "St.0452"],
+        )
+
+        # Long cruise filenames with explicit Station/Cast tokens
+        oden_ids = [
+            "AO25-Oden-CTD-20250813_1455_Station-01_Cast-01",
+            "AO25-Oden-CTD-20250814_0900_Station-02_Cast-01",
+        ]
+        self.assertEqual(plot_style.format_station_labels(oden_ids), ["St.01", "St.02"])
+
+        oden_multi_cast = [
+            "AO25-Oden-CTD-20250813_1455_Station-01_Cast-01",
+            "AO25-Oden-CTD-20250813_1655_Station-01_Cast-02",
+            "AO25-Oden-CTD-20250814_0900_Station-02_Cast-01",
+        ]
+        self.assertEqual(
+            plot_style.format_station_labels(oden_multi_cast),
+            ["St.01-01", "St.01-02", "St.02"],
+        )
+
+        # Long IDs (>12 chars) without Station token -> trailing unique _<token>
+        skagerak_ids = [
+            "SBE09_0469_20260723_1935_2610_007",
+            "SBE09_0469_20260723_2100_2610_012",
+            "SBE09_0469_20260724_0500_2610_019",
+        ]
+        self.assertEqual(
+            plot_style.format_station_labels(skagerak_ids),
+            ["St.007", "St.012", "St.019"],
+        )
+
+        # download_bathymetry fallback when Station="test" collides across distinct Station_Cast rows
+        stations = [
+            {"Station": "test", "Cast": "1", "Station_Cast": sc, "Latitude": 58.0 + 0.1 * i, "Longitude": 10.0 + 0.1 * i, "X_Coord": float(i), "Bottom_Depth": 100.0}
+            for i, sc in enumerate(skagerak_ids)
+        ]
+        captured_texts: list[str] = []
+        orig_savefig = plt.Figure.savefig
+
+        def _capture_savefig(fig_self, *args, **kwargs):
+            for ax in fig_self.axes:
+                for t in ax.texts:
+                    if t.get_text().startswith("St."):
+                        captured_texts.append(t.get_text())
+            return orig_savefig(fig_self, *args, **kwargs)
+
+        out_png = self.out_dir / "station_map_fallback.png"
+        with mock.patch.object(plt.Figure, "savefig", autospec=True, side_effect=_capture_savefig):
+            download_bathymetry.plot_station_map(None, stations, out_png)
+        self.assertEqual(sorted(captured_texts), ["St.007", "St.012", "St.019"])
+        self.assertNotIn("St.test", captured_texts)
+
+    def test_ts_diagram_orders_stations_and_inset_by_x_coord(self):
+        import pandas as pd  # noqa: E402
+        import plot_ts_diagram  # noqa: E402
+
+        # Station_Cast alphabetical order (A-1, B-1, C-1) differs from X_Coord (C-1=0, A-1=10, B-1=20)
+        # and from Longitude order (B-1=120.5, C-1=121.0, A-1=121.5).
+        sum_df = pd.DataFrame({
+            "Station_Cast": ["A-1", "B-1", "C-1"],
+            "Station": ["A", "B", "C"],
+            "Cast": [1, 1, 1],
+            "Longitude": [121.5, 120.5, 121.0],
+            "Latitude": [25.2, 25.0, 25.5],
+            "X_Coord": [10.0, 20.0, 0.0],
+        })
+        sum_df.to_csv(self.out_dir / "station_summary.csv", index=False)
+
+        prof_rows = []
+        for sc, lon, lat, t0, s0 in [
+            ("A-1", 121.5, 25.2, 24.0, 34.4),
+            ("B-1", 120.5, 25.0, 22.0, 34.6),
+            ("C-1", 121.0, 25.5, 26.0, 34.2),
+        ]:
+            for d in (5, 25, 50):
+                prof_rows.append({
+                    "Station_Cast": sc,
+                    "Longitude": lon,
+                    "Latitude": lat,
+                    "Depth": d,
+                    "temperature": t0 - 0.05 * d,
+                    "salinity": s0 + 0.005 * d,
+                })
+        raw_df = pd.DataFrame(prof_rows)
+        raw_df.to_csv(self.out_dir / "ctd_1m_profiles.csv", index=False)
+
+        coords = plot_ts_diagram._extract_station_coords(self.out_dir, raw_df, "Station_Cast")
+        self.assertIsNotNone(coords)
+        ordered = plot_ts_diagram._order_station_casts(raw_df["Station_Cast"].unique(), coords)
+        self.assertEqual(ordered, ["C-1", "A-1", "B-1"])
+
+        cfg_path = self.out_dir / "job_ts_order.json"
+        cfg_path.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "plot_title": "T-S Transect Order Smoke",
+                "ts_upstream_envelope": False,
+            }),
+            encoding="utf-8",
+        )
+        out_png = Path(plot_ts_diagram.run_plot_ts_diagram(cfg_path))
+        self.assertTrue(out_png.is_file())
+        self.assertEqual(out_png.read_bytes()[:8], PNG_SIGNATURE)
+
 
 if __name__ == "__main__":
     unittest.main()
