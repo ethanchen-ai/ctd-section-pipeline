@@ -3,7 +3,7 @@
   <Version value="7.26.8" />
   <ServerName value="Data Conversion" />
   <InstrumentPath value="" />
-  <InstrumentMatch value="1" />
+  <InstrumentMatch value="0" />
   <InputDir value="" />
   <InputFileArray size="0" GrowBy="-1" />
   <OutputDir value="" />

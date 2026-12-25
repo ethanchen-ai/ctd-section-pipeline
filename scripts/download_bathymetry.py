@@ -28,6 +28,56 @@ def _atomic_write_json(path: Path, data: dict) -> None:
     os.replace(tmp_path, path)
 
 
+def load_cr_stations_for_overview(cr_csv: str | Path) -> list[dict[str, Any]]:
+    """Read cr_metadata.csv and deduplicate by Station for pre-flight overview plotting."""
+    csv_path = Path(cr_csv)
+    if not csv_path.is_file():
+        raise FileNotFoundError(f"找不到 cr_metadata.csv: {csv_path}")
+
+    with open(csv_path, "r", encoding="utf-8-sig", newline="") as f:
+        rows = list(csv.DictReader(f))
+
+    deduped: list[dict[str, Any]] = []
+    seen_stations: set[str] = set()
+    for r in rows:
+        try:
+            lat = float(r.get("Latitude", ""))
+            lon = float(r.get("Longitude", ""))
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(lat) and math.isfinite(lon)):
+            continue
+
+        stn = str(r.get("Station") or "").strip()
+        if not stn:
+            sc = str(r.get("Station_Cast") or "").strip()
+            stn = sc.rsplit("-", 1)[0] if "-" in sc else sc
+        if not stn or stn in seen_stations:
+            continue
+        seen_stations.add(stn)
+
+        try:
+            bdep = float(r.get("Bottom_Depth", "nan"))
+        except (TypeError, ValueError):
+            bdep = float("nan")
+
+        deduped.append({
+            "Station": stn,
+            "Cast": "",
+            "Station_Cast": str(r.get("Station_Cast") or stn).strip(),
+            "Date": str(r.get("Date") or "").strip(),
+            "Start_Time": str(r.get("Start_Time") or "").strip(),
+            "Latitude": lat,
+            "Longitude": lon,
+            "Bottom_Depth": bdep,
+            "Target_Depth": r.get("Target_Depth", ""),
+        })
+
+    if not deduped:
+        raise ValueError(f"CR Table 中找不到含有效經緯度的測站: {csv_path}")
+    return deduped
+
+
 def get_selected_stations(cfg: dict[str, Any]) -> list[dict[str, Any]]:
     cr_csv = cfg.get("cr_table_csv")
     if not cr_csv or not Path(cr_csv).is_file():
@@ -502,8 +552,14 @@ def _tif_covers_stations(tif_path: Path, st_lons: list[float], st_lats: list[flo
     )
 
 
-def ensure_bathymetry(cfg: dict[str, Any], pad: float = 0.5, force: bool = False) -> dict[str, Any]:
-    st = get_selected_stations(cfg)
+def ensure_bathymetry(
+    cfg: dict[str, Any],
+    pad: float = 0.5,
+    force: bool = False,
+    stations: list[dict[str, Any]] | None = None,
+    bathy_filename: str = "bathy.tif",
+) -> dict[str, Any]:
+    st = stations if stations is not None else get_selected_stations(cfg)
     st_lons = [r["Longitude"] for r in st]
     st_lats = [r["Latitude"] for r in st]
 
@@ -554,13 +610,13 @@ def ensure_bathymetry(cfg: dict[str, Any], pad: float = 0.5, force: bool = False
         if best_path.suffix.lower() == ".nc":
             print(f"[Bathymetry] 讀取本地 NetCDF 地形檔 (dx={best_dx:.5f}°): {best_path}", flush=True)
             lons_sub, lats_sub, z_sub = read_netcdf_grid(best_path, bbox=(w, e, s, n))
-            dest_tif = out_dir / "bathy.tif"
+            dest_tif = out_dir / bathy_filename
             saved_tif = write_geotiff_grid(dest_tif, lons_sub, lats_sub, z_sub)
             return {"path": str(saved_tif.resolve()), "source": "gebco", "stations": st}
         print(f"[Bathymetry] 優先使用本地地形檔 (dx={best_dx:.5f}°): {best_path}", flush=True)
         return {"path": str(best_path), "source": "gebco", "stations": st}
 
-    dest_bathy = out_dir / "bathy.tif"
+    dest_bathy = out_dir / bathy_filename
     if not force and dest_bathy.is_file() and _tif_covers_stations(dest_bathy, [w, e], [s, n]):
         return {"path": str(dest_bathy.resolve()), "source": "gebco_erddap", "stations": st}
 
@@ -578,6 +634,7 @@ def plot_station_map(
     out_png: Path,
     x_axis_type: str = "lon",
     title: str | None = None,
+    connect_line: bool = True,
 ) -> list[dict[str, Any]]:
     import matplotlib
 
@@ -701,7 +758,8 @@ def plot_station_map(
     ax.set_aspect(1.0 / cos_lat)
 
     # Transect line + high-contrast station markers
-    ax.plot(st_lons, st_lats, linestyle="--", color="#b2182b", linewidth=1.4, zorder=5)
+    if connect_line:
+        ax.plot(st_lons, st_lats, linestyle="--", color="#b2182b", linewidth=1.4, zorder=5)
     ax.scatter(
         st_lons,
         st_lats,
@@ -712,41 +770,122 @@ def plot_station_map(
         zorder=6,
     )
 
-    # Box-free sans-serif station labels offset perpendicularly from transect
+    # Box-free sans-serif station labels with collision-aware placement & leader lines
     halo = [pe.withStroke(linewidth=2.6, foreground="white")]
     n_st = len(st_sorted)
     st_labels = format_station_labels(
         [r.get("Station") if r.get("Station") is not None else (r.get("Station_Cast") or "") for r in st_sorted],
         [r.get("Cast", "") for r in st_sorted] if all("Station" in r for r in st_sorted) else None,
     )
+
+    fig.canvas.draw()
+    pt_per_px = 72.0 / float(fig.dpi)
+    ax_bbox = ax.get_window_extent()
+    ax_x0, ax_y0 = float(ax_bbox.x0) * pt_per_px, float(ax_bbox.y0) * pt_per_px
+    ax_x1, ax_y1 = float(ax_bbox.x1) * pt_per_px, float(ax_bbox.y1) * pt_per_px
+    dots_px = ax.transData.transform(np.column_stack([st_lons, st_lats]))
+    dots_pt = dots_px * pt_per_px
+
+    def _seg_point_dist(ax0: float, ay0: float, bx0: float, by0: float, px0: float, py0: float) -> float:
+        vx, vy = bx0 - ax0, by0 - ay0
+        denom = vx * vx + vy * vy
+        if denom <= 1e-9:
+            return math.hypot(px0 - ax0, py0 - ay0)
+        t = max(0.0, min(1.0, ((px0 - ax0) * vx + (py0 - ay0) * vy) / denom))
+        return math.hypot(px0 - (ax0 + t * vx), py0 - (ay0 + t * vy))
+
+    placed_boxes: list[tuple[float, float, float, float]] = []
+    angles_deg = [45, 135, 315, 225, 90, 270, 0, 180, 22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5]
+    radii_pt = [14.0, 20.0, 28.0] if not connect_line else [12.0, 18.0, 26.0]
+
     for i, r in enumerate(st_sorted):
+        px_i, py_i = float(dots_pt[i, 0]), float(dots_pt[i, 1])
+        lbl = st_labels[i]
+        w_pt = max(24.0, len(lbl) * 6.0 + 4.0)
+        h_pt = 12.5
+
         if n_st >= 2:
             i0 = max(0, i - 1)
             i1 = min(n_st - 1, i + 1)
             tx = (st_lons[i1] - st_lons[i0]) * cos_lat
             ty = st_lats[i1] - st_lats[i0]
-            nx_v, ny_v = -ty, tx
-            norm = math.hypot(nx_v, ny_v) or 1.0
-            nx_v, ny_v = nx_v / norm, ny_v / norm
-            if ny_v < 0:
-                nx_v, ny_v = -nx_v, -ny_v
+            pref_nx, pref_ny = -ty, tx
+            norm = math.hypot(pref_nx, pref_ny) or 1.0
+            pref_nx, pref_ny = pref_nx / norm, pref_ny / norm
+            if pref_ny < 0:
+                pref_nx, pref_ny = -pref_nx, -pref_ny
         else:
-            nx_v, ny_v = 0.0, 1.0
+            pref_nx, pref_ny = 0.0, 1.0
 
-        dx_pt = 9.0 * nx_v
-        dy_pt = 9.0 * ny_v
-        lbl = st_labels[i]
+        best_score = float("inf")
+        best_choice = (14.0, 14.0, "left", "bottom", (px_i + 14.0, py_i + 14.0, px_i + 14.0 + w_pt, py_i + 14.0 + h_pt))
+
+        for rad in radii_pt:
+            for ang in angles_deg:
+                rad_ang = math.radians(ang)
+                ca, sa = math.cos(rad_ang), math.sin(rad_ang)
+                dx_pt, dy_pt = rad * ca, rad * sa
+                ha = "center" if abs(ca) < 0.35 else ("left" if ca > 0 else "right")
+                va = "center" if abs(sa) < 0.35 else ("bottom" if sa > 0 else "top")
+
+                ax_p, ay_p = px_i + dx_pt, py_i + dy_pt
+                if ha == "left":
+                    bx0, bx1 = ax_p, ax_p + w_pt
+                elif ha == "right":
+                    bx0, bx1 = ax_p - w_pt, ax_p
+                else:
+                    bx0, bx1 = ax_p - 0.5 * w_pt, ax_p + 0.5 * w_pt
+
+                if va == "bottom":
+                    by0, by1 = ay_p, ay_p + h_pt
+                elif va == "top":
+                    by0, by1 = ay_p - h_pt, ay_p
+                else:
+                    by0, by1 = ay_p - 0.5 * h_pt, ay_p + 0.5 * h_pt
+
+                score = rad * 0.25 - 0.5 * (ca * pref_nx + sa * pref_ny)
+
+                # Penalize leaving plot axes
+                if bx0 < ax_x0 + 4.0 or bx1 > ax_x1 - 4.0 or by0 < ax_y0 + 4.0 or by1 > ax_y1 - 4.0:
+                    score += 10000.0
+
+                # Penalize overlapping any station dot or crossing another dot with the leader line
+                for j in range(n_st):
+                    dx_box = max(bx0 - float(dots_pt[j, 0]), 0.0, float(dots_pt[j, 0]) - bx1)
+                    dy_box = max(by0 - float(dots_pt[j, 1]), 0.0, float(dots_pt[j, 1]) - by1)
+                    dist_box = math.hypot(dx_box, dy_box)
+                    if dist_box < 8.0:
+                        score += 5000.0 + (8.0 - dist_box) * 200.0
+                    if j != i:
+                        d_seg = _seg_point_dist(px_i, py_i, ax_p, ay_p, float(dots_pt[j, 0]), float(dots_pt[j, 1]))
+                        if d_seg < 6.5:
+                            score += 4000.0 + (6.5 - d_seg) * 200.0
+
+                # Penalize overlapping previously placed label boxes
+                for obx0, oby0, obx1, oby1 in placed_boxes:
+                    ox = max(0.0, min(bx1 + 2.5, obx1 + 2.5) - max(bx0 - 2.5, obx0 - 2.5))
+                    oy = max(0.0, min(by1 + 2.5, oby1 + 2.5) - max(by0 - 2.5, oby0 - 2.5))
+                    if ox > 0.0 and oy > 0.0:
+                        score += 3000.0 + ox * oy * 20.0
+
+                if score < best_score:
+                    best_score = score
+                    best_choice = (dx_pt, dy_pt, ha, va, (bx0, by0, bx1, by1))
+
+        dx_pt, dy_pt, ha, va, chosen_box = best_choice
+        placed_boxes.append(chosen_box)
         ax.annotate(
             lbl,
             (st_lons[i], st_lats[i]),
             xytext=(dx_pt, dy_pt),
             textcoords="offset points",
-            ha="center" if abs(nx_v) < 0.3 else ("left" if nx_v > 0 else "right"),
-            va="bottom" if ny_v >= 0 else "top",
+            ha=ha,
+            va=va,
             fontsize=9.5,
             fontweight="bold",
             color="#1a1a1a",
             path_effects=halo,
+            arrowprops=dict(arrowstyle="-", color="#2c2c2c", lw=0.75, shrinkA=1.5, shrinkB=4.5),
             zorder=7,
         )
 
@@ -840,10 +979,48 @@ def plot_station_map(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Ensure bathymetry GeoTIFF and plot station map.")
-    parser.add_argument("--config", required=True, help="Path to job_config.json")
+    parser.add_argument("--config", help="Path to job_config.json")
+    parser.add_argument(
+        "--cr-csv",
+        help="Path to cr_metadata.csv for pre-flight all-stations overview map (no job_config.json needed)",
+    )
+    parser.add_argument(
+        "--out-png",
+        help="Output PNG path (default: <cr_csv_dir>/all_stations_map.png in --cr-csv mode, or <output_dir>/station_map.png)",
+    )
+    parser.add_argument(
+        "--no-line",
+        action="store_true",
+        help="Suppress the red dashed transect line (automatically enabled in --cr-csv mode)",
+    )
     parser.add_argument("--pad", type=float, default=0.5, help="Bounding box padding in degrees")
     parser.add_argument("--force", action="store_true", help="Force re-download")
     args = parser.parse_args()
+
+    if not args.config and not args.cr_csv:
+        parser.error("必須指定 --config 或 --cr-csv 其中之一。")
+
+    if args.cr_csv:
+        cr_csv_path = Path(args.cr_csv)
+        out_png = Path(args.out_png) if args.out_png else (cr_csv_path.parent / "all_stations_map.png")
+        stations = load_cr_stations_for_overview(cr_csv_path)
+        overview_cfg = {"output_dir": str(out_png.parent)}
+        res = ensure_bathymetry(
+            overview_cfg,
+            pad=args.pad,
+            force=args.force,
+            stations=stations,
+            bathy_filename="overview_bathy.tif",
+        )
+        plot_station_map(
+            res["path"],
+            res["stations"],
+            out_png,
+            x_axis_type="lon",
+            title=f"All Cruise Stations Overview ({len(stations)} stations)",
+            connect_line=False,
+        )
+        return 0
 
     cfg_path = Path(args.config)
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -854,13 +1031,15 @@ def main() -> int:
         _atomic_write_json(cfg_path, cfg)
 
     out_dir = Path(cfg["output_dir"])
+    out_png = Path(args.out_png) if args.out_png else (out_dir / "station_map.png")
     x_axis = cfg.get("x_axis_type") or "lon"
     tab = plot_station_map(
         res["path"],
         res["stations"],
-        out_dir / "station_map.png",
+        out_png,
         x_axis_type=x_axis,
         title=cfg.get("station_map_title"),
+        connect_line=not args.no_line,
     )
 
     check_csv = out_dir / "station_check.csv"

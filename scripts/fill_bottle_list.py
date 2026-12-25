@@ -293,6 +293,8 @@ def fill_bottle_workbook(
 
     filter_casts = {normalize_cast_id(c) for c in bottle_points_casts} if bottle_points_casts else None
     exported_points: list[dict] = []
+    warnings: list[str] = []
+    out_of_range_rows: list[dict[str, object]] = []
     filled_rows = 0
     skipped_rows = 0
 
@@ -330,11 +332,24 @@ def fill_bottle_workbook(
         # Precompute bottle values so optional --fill-layer can locate DCM accurately.
         row_values: list[tuple[int, float, dict[str, float | None]]] = []
         for row_idx, depth in row_items:
-            ch_vals = {
-                excel_key: _interp_channel(depth, z, p_cols.get(prof_col))
-                for excel_key, prof_col in channel_map
-            }
+            try:
+                ch_vals = {
+                    excel_key: _interp_channel(depth, z, p_cols.get(prof_col))
+                    for excel_key, prof_col in channel_map
+                }
+            except ValueError as exc:
+                if not allow_partial:
+                    raise
+                skipped_rows += 1
+                msg = f"Cast {cid} row {row_idx} ({depth} m): {exc}"
+                warnings.append(msg)
+                out_of_range_rows.append({"cast": cid, "row": row_idx, "depth": depth, "reason": str(exc)})
+                print(f"[fill_bottle_list] WARNING: {msg}", file=sys.stderr, flush=True)
+                continue
             row_values.append((row_idx, depth, ch_vals))
+
+        if not row_values:
+            continue
 
         depths_list = [d for _, d, _ in row_values]
         min_d, max_d = min(depths_list), max(depths_list)
@@ -407,6 +422,8 @@ def fill_bottle_workbook(
         "matched_casts": matched_casts,
         "missing_casts": missing_casts,
         "allow_partial": allow_partial,
+        "warnings": warnings,
+        "out_of_range_rows": out_of_range_rows,
         "time_field": time_field,
         "tz_offset": tz_offset,
         "mld_method": mld_method,

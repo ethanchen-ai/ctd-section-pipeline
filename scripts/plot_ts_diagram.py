@@ -673,33 +673,20 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     if ts_upstream_envelope:
         ref_path = _resolve_upstream_ref_path(cfg)
         upstream_env = build_upstream_envelopes(ref_path)
-        if upstream_env is not None:
-            obs_s_min = float(df["salinity"].min())
-            wms_present = set(upstream_env["stats"]["water_mass"].unique())
-            if np.isfinite(obs_s_min) and obs_s_min >= 33.2 and (wms_present & {"CDW", "CCW_CDW"}):
-                print(f"[T-S] 觀測最低鹽度 {obs_s_min:.2f} >= 33.20 psu，自動略過 CDW/CCW 低鹽羽流包絡線。", flush=True)
-                for key in ("stats", "ts_polygons", "points"):
-                    sub = upstream_env.get(key)
-                    if sub is not None and len(sub) > 0:
-                        upstream_env[key] = sub[~sub["water_mass"].isin(["CDW", "CCW_CDW"])].reset_index(drop=True)
-            if len(upstream_env["stats"]) == 0:
-                upstream_env = None
+        if upstream_env is not None and len(upstream_env["stats"]) == 0:
+            upstream_env = None
 
     wm_palette: dict[str, str] = {
         "Kuroshio": "#1d4ed8",
         "TSW": "#ea580c",
         "SCSW": "#ea580c",
-        "CDW": "#059669",
         "TSWW": "#ea580c",
-        "CCW_CDW": "#059669",
     }
     wm_labels: dict[str, str] = {
         "Kuroshio": "Kuroshio (E. Taiwan)",
         "TSW": "TSW (N. Taiwan Strait)",
         "SCSW": "SCSW (S. Taiwan Strait)",
-        "CDW": "CDW (Yangtze Plume)",
         "TSWW": "TSWW (Taiwan Strait)",
-        "CCW_CDW": "CCW/CDW (Min-Zhe Coast)",
     }
     if upstream_env is not None and len(upstream_env["stats"]) > 0:
         extra_wms = [w for w in upstream_env["stats"]["water_mass"].unique() if w not in wm_palette]

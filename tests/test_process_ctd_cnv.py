@@ -161,7 +161,7 @@ class TestProcessCtdCnvPython(unittest.TestCase):
         # Bug 3: BinAvg.psa verified enum values & required elements
         bin_psa = (REPO_ROOT / "templates" / "psa" / "BinAvg.psa").read_text(encoding="utf-8")
         self.assertIn('<BinType value="2" />', bin_psa)
-        self.assertIn('<CastToProcess value="2"', bin_psa)
+        self.assertIn('<CastToProcess value="1"', bin_psa)
         for tag in ("IncludeNumberScans", "ScansToSkip", "MinScansPerBin", "MaxScansPerBin"):
             self.assertIn(tag, bin_psa)
 
@@ -345,6 +345,21 @@ class TestProcessCtdCnvPython(unittest.TestCase):
         tab = download_bathymetry.plot_station_map(None, res["stations"], self.out_dir / "station_map.png")
         self.assertTrue((self.out_dir / "station_map.png").is_file())
         self.assertEqual(len(tab), 2)
+
+    def test_psa_templates_downcast_and_instrument_match(self):
+        import xml.etree.ElementTree as ET
+
+        psa_dir = REPO_ROOT / "templates" / "psa"
+        bin_root = ET.parse(psa_dir / "BinAvg.psa").getroot()
+        cast_el = bin_root.find("CastToProcess")
+        self.assertIsNotNone(cast_el)
+        self.assertEqual(cast_el.attrib.get("value"), "1")
+
+        for name in ("DatCnv.psa", "Derive.psa"):
+            root = ET.parse(psa_dir / name).getroot()
+            match_el = root.find("InstrumentMatch")
+            self.assertIsNotNone(match_el, name)
+            self.assertEqual(match_el.attrib.get("value"), "0", name)
 
 
 if __name__ == "__main__":
