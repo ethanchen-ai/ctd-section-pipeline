@@ -188,7 +188,7 @@ class TestRunPipelineP1(unittest.TestCase):
             elif script_name == "run_divand_section.jl":
                 (out_dir / "diva_int_temperature.csv").write_text("25.0,24.5\n", encoding="utf-8")
                 (out_dir / "diva_err_temperature.csv").write_text("0.1,0.2\n", encoding="utf-8")
-            elif script_name == "plot_ctd_section.R":
+            elif script_name == "plot_ctd_section.py":
                 (out_dir / "section_ALL_combined.png").write_bytes(b"png")
                 (out_dir / "section_temperature.png").write_bytes(b"png")
             return SimpleNamespace(returncode=0)
@@ -215,7 +215,7 @@ class TestRunPipelineP1(unittest.TestCase):
         self.assertTrue((self.out_dir / "resolved_config.json").exists())
         self.assertTrue((self.out_dir / "pipeline_state.json").exists())
         self.assertFalse((self.out_dir / "diva_int_stale.csv").exists())
-        self.assertEqual(called, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.R"])
+        self.assertEqual(called, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.py"])
 
         payload = json.loads(buf.getvalue().strip())
         self.assertEqual(payload["status"], "ok")
@@ -251,7 +251,7 @@ class TestRunPipelineP1(unittest.TestCase):
         ):
             run_pipeline.main()
 
-        self.assertEqual(called_third, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.R"])
+        self.assertEqual(called_third, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.py"])
 
 
     def test_resume_preserves_bathy_tif_and_upstream_rerun_invalidates_downstream(self):
@@ -285,7 +285,7 @@ class TestRunPipelineP1(unittest.TestCase):
             elif script_name == "run_divand_section.jl":
                 (self.out_dir / "diva_int_temperature.csv").write_text("25.0\n", encoding="utf-8")
                 (self.out_dir / "diva_err_temperature.csv").write_text("0.1\n", encoding="utf-8")
-            elif script_name == "plot_ctd_section.R":
+            elif script_name == "plot_ctd_section.py":
                 (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
                 (self.out_dir / "section_temperature.png").write_bytes(b"png")
             return SimpleNamespace(returncode=0)
@@ -340,7 +340,7 @@ class TestRunPipelineP1(unittest.TestCase):
         buf2 = io.StringIO()
         with (
             patch.object(sys, "argv", ["run_pipeline.py", "--config", str(self.cfg_path), "--step", "plot", "--json-summary"]),
-            patch.object(run_pipeline, "find_executable", return_value="nonexistent_rscript_bin"),
+            patch.object(run_pipeline, "find_executable", return_value="nonexistent_python_bin"),
             patch.object(run_pipeline.subprocess, "run", side_effect=FileNotFoundError("No such file")),
             redirect_stdout(buf2),
             self.assertRaises(SystemExit) as ctx2,
@@ -381,7 +381,7 @@ class TestRunPipelineP1(unittest.TestCase):
             elif script_name == "run_divand_section.jl":
                 (self.out_dir / "diva_int_temperature.csv").write_text("25.0\n", encoding="utf-8")
                 (self.out_dir / "diva_err_temperature.csv").write_text("0.1\n", encoding="utf-8")
-            elif script_name == "plot_ctd_section.R":
+            elif script_name == "plot_ctd_section.py":
                 (self.out_dir / "section_temperature.png").write_bytes(b"png")
             return SimpleNamespace(returncode=0)
 
@@ -418,7 +418,7 @@ class TestRunPipelineP1(unittest.TestCase):
             redirect_stdout(buf3),
         ):
             run_pipeline.main()
-        self.assertEqual(called, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.R"])
+        self.assertEqual(called, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.py"])
 
         # 4. compute_config_hash must detect plot options and nested cast files
         base_cfg = {"ctd_dir": str(self.data_dir), "selected_params": ["temperature"]}
@@ -521,7 +521,7 @@ class TestRunPipelineP1(unittest.TestCase):
         h3 = run_pipeline.compute_config_hash(mix_cfg)
         self.assertNotEqual(h1, h3)
 
-        # 2. Rejected bathy_tif in job_config.json replaced by download_bathymetry.R must not come back on resume
+        # 2. Rejected bathy_tif in job_config.json replaced by download_bathymetry.py must not come back on resume
         rejected_tif = self.root / "rejected_bathy.tif"
         rejected_tif.write_bytes(b"bad")
         accepted_tif = self.out_dir / "downloaded_etopo.tif"
@@ -561,7 +561,7 @@ class TestRunPipelineP1(unittest.TestCase):
             elif script_name == "run_divand_section.jl":
                 (self.out_dir / "diva_int_temperature.csv").write_text("25.0\n", encoding="utf-8")
                 (self.out_dir / "diva_err_temperature.csv").write_text("0.1\n", encoding="utf-8")
-            elif script_name == "plot_ctd_section.R":
+            elif script_name == "plot_ctd_section.py":
                 (self.out_dir / "section_temperature.png").write_bytes(b"png")
             return SimpleNamespace(returncode=0)
 
@@ -684,7 +684,7 @@ class TestRunPipelineP1(unittest.TestCase):
 
         # Running plot while divand is marked stale must also not leak obsolete diagnostics
         def fake_plot_only(cmd, **kwargs):
-            if Path(cmd[1]).name == "plot_ctd_section.R":
+            if Path(cmd[1]).name == "plot_ctd_section.py":
                 (self.out_dir / "section_temperature.png").write_bytes(b"png")
             return SimpleNamespace(returncode=0)
 
@@ -801,7 +801,7 @@ class TestRunPipelineP1(unittest.TestCase):
         seen_bp_path: list[str] = []
 
         def fake_plot(cmd, **kwargs):
-            if Path(cmd[1]).name == "plot_ctd_section.R":
+            if Path(cmd[1]).name == "plot_ctd_section.py":
                 rcfg = json.loads((self.out_dir / "resolved_config.json").read_text(encoding="utf-8"))
                 seen_bp_path.append(rcfg.get("bottle_points_csv", ""))
                 (self.out_dir / "section_temperature.png").write_bytes(b"png")
@@ -858,7 +858,7 @@ class TestRunPipelineP1(unittest.TestCase):
         verified_disabled = run_pipeline.verify_step_outputs("plot", self.out_dir, ["temperature", "salinity"], enable_ts_diagram=False)
         self.assertEqual(len(verified_disabled), 3)
 
-        # Enabled via main(): plot_ctd_section.R and plot_ts_diagram.R are both invoked
+        # Enabled via main(): plot_ctd_section.py and plot_ts_diagram.py are both invoked
         cfg_path = self.root / "job_ts.json"
         cfg_path.write_text(
             json.dumps({
@@ -877,11 +877,11 @@ class TestRunPipelineP1(unittest.TestCase):
         def fake_plot(cmd, **kwargs):
             name = Path(cmd[1]).name
             called_scripts.append(name)
-            if name == "plot_ctd_section.R":
+            if name == "plot_ctd_section.py":
                 (self.out_dir / "section_temperature.png").write_bytes(b"png")
                 (self.out_dir / "section_salinity.png").write_bytes(b"png")
                 (self.out_dir / "section_ALL_combined.png").write_bytes(b"png")
-            elif name == "plot_ts_diagram.R":
+            elif name == "plot_ts_diagram.py":
                 (self.out_dir / "ts_diagram.png").write_bytes(b"png")
             return SimpleNamespace(returncode=0)
 
@@ -894,12 +894,12 @@ class TestRunPipelineP1(unittest.TestCase):
         ):
             run_pipeline.main()
 
-        self.assertEqual(called_scripts, ["plot_ctd_section.R", "plot_ts_diagram.R"])
+        self.assertEqual(called_scripts, ["plot_ctd_section.py", "plot_ts_diagram.py"])
         payload = json.loads(buf.getvalue().strip())
         self.assertEqual(payload["status"], "ok")
         self.assertTrue(any(p.endswith("ts_diagram.png") for p in payload["steps"][0]["verified_outputs"]))
 
-        # Negative case: missing salinity column skips plot_ts_diagram.R safely
+        # Negative case: missing salinity column skips plot_ts_diagram.py safely
         (self.out_dir / "ctd_1m_profiles.csv").write_text(
             "Station_Cast,Depth,temperature\n"
             "N5-1,1,27.0\n"

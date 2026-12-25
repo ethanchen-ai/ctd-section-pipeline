@@ -8,7 +8,7 @@ description: >-
   2D interpolation, or (4) plotting oceanographic CTD vertical section or contour profiles.
   Do not use for non-CTD ocean data (e.g., ADCP current vectors, satellite SST imagery, Argo floats).
 license: MIT
-compatibility: "Requires Python 3.8+, R >= 4.2.0, and Julia >= 1.9 (or Docker). Word .docx CR Tables parse natively via Python; legacy .doc conversion requires Windows, desktop Microsoft Word, and pywin32."
+compatibility: "Requires Python 3.8+ and Julia >= 1.9 (or Docker). Word .docx CR Tables parse natively via Python; legacy .doc conversion requires Windows, desktop Microsoft Word, and pywin32."
 metadata:
   author: ethanchen-ai
   version: "2.0.0"
@@ -57,7 +57,7 @@ python "SKILL_DIR/scripts/download_bathymetry.py" --config "<work_dir>/job_confi
 python "SKILL_DIR/scripts/process_ctd_cnv.py" --config "<work_dir>/job_config.json"
 ```
 - Reads `.cnv` directly or converts `.hex` + `.XMLCON` via `sbe_processing_mode`:
-  - `standard_sbe` (default, Sea-Bird 7.26.8 & NTU ODB SBE 9plus + SBE 43 SOP): runs the 7-module chain (`DatCnvW` -> `FilterW` -> `AlignCTDW` -> `CellTMW` -> `LoopEditW` -> `DeriveW` -> `BinAvgW`) using `templates/psa/` or `sbe_psa_dir`.
+  - `standard_sbe` (default, per [Sea-Bird SBE Data Processing 7.26.8 Manual](https://242648281.fs1.hubspotusercontent-na2.net/hubfs/242648281/Product%20Assets/SBE%2049/Manuals/manual-Seassoft_DataProcessing_7268.pdf); see [`docs/sbe_processing.md`](./docs/sbe_processing.md)): runs the 7-module chain (`DatCnvW` -> `FilterW` -> `AlignCTDW` -> `CellTMW` -> `LoopEditW` -> `DeriveW` -> `BinAvgW`) using `templates/psa/` or `sbe_psa_dir`.
   - `datcnv_only`: single-step `DatCnvW.exe` for legacy/quick-look or pre-averaged runs.
 - Outputs `ctd_1m_profiles.csv`, `station_summary.csv`, and `param_ranges.json` (tightly snapped `recommended_bm` bounds around `[obs_min, obs_max]`, overridable via `custom_bm`).
 
@@ -70,10 +70,10 @@ julia "SKILL_DIR/scripts/run_divand_section.jl" "<output_dir>"
 
 ### 3. ODV Section Plotting & Delivery
 ```powershell
-Rscript "SKILL_DIR/scripts/plot_ctd_section.R" --config "<work_dir>/job_config.json"
-Rscript "SKILL_DIR/scripts/plot_ts_diagram.R" --config "<work_dir>/job_config.json"
+python "SKILL_DIR/scripts/plot_ctd_section.py" --config "<work_dir>/job_config.json"
+python "SKILL_DIR/scripts/plot_ts_diagram.py" --config "<work_dir>/job_config.json"
 ```
-- Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with GEBCO bathymetry masking, CPME masking, cast trajectory lines, and locale-safe `plotmath` degree symbols. When `enable_ts_diagram` is `true` (default) and both `temperature` and `salinity` exist, `plot_ts_diagram.R` also renders dual-panel `ts_diagram.png` (T–S with multi-water-mass upstream envelopes + Isopycnal Spiciness $\pi$ vs. $\sigma_\theta$ + optional location inset map; see [`templates/job_config_template.json`](./templates/job_config_template.json) for `ts_*` keys and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for upstream end-member details).
+- Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with GEBCO bathymetry masking, CPME masking, cast trajectory lines, and crisp journal typography. When `enable_ts_diagram` is `true` (default) and both `temperature` and `salinity` exist, `plot_ts_diagram.py` also renders dual-panel `ts_diagram.png` (T–S with multi-water-mass upstream envelopes + Isopycnal Spiciness $\pi$ vs. $\sigma_\theta$ + automatic location inset map; see [`docs/ts_spiciness.md`](./docs/ts_spiciness.md), [`templates/job_config_template.json`](./templates/job_config_template.json) for `ts_*` keys, and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for upstream end-member details).
 - Optional section config keys: `combined_ncol` (grid columns, default `min(3, n_panels)`), `plot_title` (overall combined title), `show_par_1percent` (default `true`; overlays a black dashed 1% surface PAR euphotic depth line on the PAR panel), `bottle_points_csv` (validated for `X_Coord` and `Depth` columns), `bottle_list_xlsx` (if set and `bottle_points_csv` is absent/empty, `run_pipeline.py` auto-extracts `<output_dir>/bottle_points.csv` for `selected_casts` across `lon`/`lat`/`dist`), `station_envelope_mask` (default `false`; when `true`, masks grid cells deeper than the linearly interpolated per-station max observed depth plus `1 m`), `depth_tick_by` (adaptive default: `5`/`10` for `< 50 m`, `25` for `50-200 m`, `50` for `200-500 m`, and 1-2-5 multiples `100`/`200`/`500`+ aiming for ~5-10 ticks above `500 m`), `station_label_color` (default `"#b91c1c"`), and `x_decimals` (optional fixed X-axis decimal places, e.g. `2` for `lon`).
 - Summarize outputs using [`templates/report_template.md`](./templates/report_template.md) and display the generated images.
 
@@ -87,7 +87,7 @@ python "SKILL_DIR/scripts/fill_bottle_list.py" `
 ```
 - Defaults: `--time-field end`, `--tz-offset 8`, `--mld-method dt02` (de Boyer Montégut et al. 2004 `MLD_DT02`, shallowest depth `z > 10 m` with `|T(z) - T(10 m)| >= 0.2 °C`), `--par1-mode round`, `--day-hours 6-18`, and `Layer` left blank unless `--fill-layer` is explicitly passed.
 - Pass `--allow-partial` to fill only rows whose `station_cast` exists in both `cr_metadata.csv` and `ctd_1m_profiles.csv`, leaving missing casts untouched/blank and reporting `filled_rows`, `skipped_rows`, `matched_casts`, and `missing_casts`.
-- Pass `--export-bottle-points <csv>` (optionally scoped with `--bottle-points-casts 4-3,3-5,...`) to generate `bottle_points_csv` directly for `plot_ctd_section.R`.
+- Pass `--export-bottle-points <csv>` (optionally scoped with `--bottle-points-casts 4-3,3-5,...`) to generate `bottle_points_csv` directly for `plot_ctd_section.py`.
 
 ### Public Demo Dataset
 Try the self-contained Northern Taiwan Shelf-to-Kuroshio ODB `ctd15moa` `.hex` + `.XMLCON` example at [`examples/odb_ctd15moa/`](./examples/odb_ctd15moa/README.md):
@@ -100,7 +100,7 @@ To run all steps, a single step (`all`, `cr_parse`, `bathy`, `cnv`, `divand`, `p
 ```powershell
 python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json" --step all --json-summary
 ```
-- **Context-saving output:** Prefer `--json-summary` (or `--quiet`) so full R/Julia logs are written to `<output_dir>/logs/<step>.log` instead of flooding context.
+- **Context-saving output:** Prefer `--json-summary` (or `--quiet`) so full Python/Julia logs are written to `<output_dir>/logs/<step>.log` instead of flooding context.
 - **Checkpointing & resume:** `job_config.json` remains read-only; resolved paths are saved to `<output_dir>/resolved_config.json` and step checkpoints to `<output_dir>/pipeline_state.json`. When resuming across sessions, inspect `pipeline_state.json` and run with `--from <step>` or `--skip-completed`.
 - **Verification before delivery:** Never declare completion solely from exit code `0`. Verify `pipeline_state.json` `verified_outputs`, `station_summary.csv`, and `section_ALL_combined.png` using [`templates/report_template.md`](./templates/report_template.md).
 
@@ -108,7 +108,7 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json"
 
 - **Legacy `.doc` CR Table parsing fails (`No module named 'win32com'` or non-Windows host):** `.docx` files parse natively with Python's `zipfile` and `xml.etree.ElementTree`, while `.doc` conversion uses Windows Word COM (`pywin32` + desktop Microsoft Word). On macOS, Linux, or Docker, convert `.doc` to `.docx` or export `cr_metadata.csv` on Windows first and set `cr_table_csv` in `job_config.json`.
 - **Missing Sea-Bird CLI (`DatCnvW.exe`):** Run `python "SKILL_DIR/scripts/ensure_seabird_cli.py"` or set `sbe_cli_dir` in `job_config.json` to the directory containing `DatCnvW.exe` (Windows only; on Linux/Docker, supply pre-converted `.cnv` files).
-- **Missing R or Julia packages:** Run inside Docker via [`compose.yml`](./compose.yml) (`docker compose up --build`), or set `RSCRIPT_BIN` and `JULIA_BIN` in `.env`.
+- **Missing Python or Julia packages:** Run inside Docker via [`compose.yml`](./compose.yml) (`docker compose up --build`), or set `JULIA_BIN` in `.env`.
 - **Bathymetry download fails offline:** Place a local GEBCO GeoTIFF in `BATHYMETRY_CACHE_DIR` or set `gebco_tif` in `job_config.json`.
 
 ## Progressive Loading Map
@@ -118,7 +118,9 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json"
 | Domain rules | [`references/guidelines.md`](./references/guidelines.md) | CR Table priority, pre-flight tree, Sea-Bird CLI flags, DIVAnd and ODV rules |
 | Upstream T–S ref | [`references/ne_taiwan_upstream_summer_ts.csv`](./references/ne_taiwan_upstream_summer_ts.csv) | Default NE Taiwan summer upstream water-mass T–S reference envelopes |
 | Algorithm notes | [`docs/divand_algorithm.md`](./docs/divand_algorithm.md) | DIVAnd objective function, correlation lengths, CPME error masking |
+| SBE processing | [`docs/sbe_processing.md`](./docs/sbe_processing.md) | Sea-Bird 7-step CLI integration, modal dialog capture, quality guards |
+| T–S & Spiciness | [`docs/ts_spiciness.md`](./docs/ts_spiciness.md) | TEOS-10 / UNESCO EOS-80, Flament spiciness, upstream envelope affinity |
 | Config template | [`templates/job_config_template.json`](./templates/job_config_template.json) | Job config schema (`data_dir`, `custom_bm`, `bottle_points`) |
 | Pre-flight prompt | [`templates/preflight_questions_template.md`](./templates/preflight_questions_template.md) | Q0 to Q3 user alignment questions |
 | Report template | [`templates/report_template.md`](./templates/report_template.md) | Delivery summary and station verification table |
-| Scripts | [`scripts/`](./scripts/) | Standalone Python, R, and Julia pipeline scripts |
+| Scripts | [`scripts/`](./scripts/) | Standalone Python and Julia pipeline scripts |

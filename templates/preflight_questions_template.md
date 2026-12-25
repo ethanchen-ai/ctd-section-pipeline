@@ -5,7 +5,7 @@
 ---
 
 ### 【系統檢核】
-- [ ] **Sea-Bird CLI 狀態**：`DatCnvW.exe` 是否已就緒？（若否，提示手動下載網址 `https://www.seabird.com/software#software-listing`）
+- [ ] **Sea-Bird CLI 狀態**：執行 `python scripts/ensure_seabird_cli.py --check` 確認 7 步驟 CLI 模組（`standard_sbe` 模式：`DatCnvW` → `FilterW` → `AlignCTDW` → `CellTMW` → `LoopEditW` → `DeriveW` → `BinAvgW`）是否已就緒？（若僅處理預先平均之資料可改用 `datcnv_only`；若未安裝請至 `https://www.seabird.com/software#software-listing` 下載，詳見 [`docs/sbe_processing.md`](../docs/sbe_processing.md)）
 - [ ] **CR Table 狀態**：是否已讀取技術人員手抄經緯度與水深？
 
 ---

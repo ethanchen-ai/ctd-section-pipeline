@@ -2,11 +2,11 @@
 
 **English** | [繁體中文](./README.zh-TW.md)
 
-An agent skill and multi-runtime CLI pipeline (Python data processing + Julia `DIVAnd` 2D variational interpolation + R publication-quality ODV-style plotting) to convert raw Sea-Bird CTD casts (`.hex`/`.XMLCON` or `.cnv`) with technician CR Table Word metadata (`.doc`/`.docx`) into 1 m depth-binned profiles and ocean section maps.
+An agent skill and multi-runtime CLI pipeline (Python data processing & publication-quality ODV-style plotting + Julia [`DIVAnd`](docs/divand_algorithm.md) 2D variational interpolation) to convert raw Sea-Bird CTD casts (`.hex`/`.XMLCON` or `.cnv`) with technician CR Table Word metadata (`.doc`/`.docx`) into 1 m depth-binned profiles and ocean section maps.
 
 ## Installation
 
-Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml). `.docx` CR Tables parse natively across Windows, macOS, Linux, and Docker without Word COM; only legacy `.doc` files require Windows, desktop Microsoft Word, and `pywin32` (`pip install pywin32`).
+Requires Python 3.8+ and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml). `.docx` CR Tables parse natively across Windows, macOS, Linux, and Docker without Word COM; only legacy `.doc` files require Windows, desktop Microsoft Word, and `pywin32` (`pip install pywin32`).
 
 For raw `.hex` conversion (`.cnv` files do not need this), install Windows **Sea-Bird SBE Data Processing** from the [official download page](https://www.seabird.com/software#software-listing) and verify with:
 
@@ -14,7 +14,7 @@ For raw `.hex` conversion (`.cnv` files do not need this), install Windows **Sea
 python scripts/ensure_seabird_cli.py --check
 ```
 
-- `sbe_processing_mode: "standard_sbe"` (default, per Sea-Bird SBE Data Processing 7.26.8 Manual & NTU ODB SBE 9plus + SBE 43 SOP): runs the 7-step CLI chain (`DatCnvW` -> `FilterW` -> `AlignCTDW` -> `CellTMW` -> `LoopEditW` -> `DeriveW` -> `BinAvgW`) using built-in `templates/psa/` or custom `sbe_psa_dir`.
+- `sbe_processing_mode: "standard_sbe"` (default, per [Sea-Bird SBE Data Processing 7.26.8 Manual](https://242648281.fs1.hubspotusercontent-na2.net/hubfs/242648281/Product%20Assets/SBE%2049/Manuals/manual-Seassoft_DataProcessing_7268.pdf); see [`docs/sbe_processing.md`](./docs/sbe_processing.md)): runs the 7-step CLI chain (`DatCnvW` -> `FilterW` -> `AlignCTDW` -> `CellTMW` -> `LoopEditW` -> `DeriveW` -> `BinAvgW`) using built-in `templates/psa/` or custom `sbe_psa_dir`.
 - `sbe_processing_mode: "datcnv_only"`: legacy/quick-look single-step `DatCnvW.exe` conversion (used by pre-averaged datasets such as `examples/odb_ctd15moa/job_config.json`).
 
 ### As an Agent Skill
@@ -23,7 +23,7 @@ python scripts/ensure_seabird_cli.py --check
 git clone https://github.com/ethanchen-ai/ctd-section-pipeline.git ~/.gemini/config/skills/ctd-section-pipeline
 ```
 
-Copy [`.env.example`](./.env.example) to `.env` if `Rscript`, `julia`, or Sea-Bird SBE Data Processing are not on `PATH`.
+Copy [`.env.example`](./.env.example) to `.env` if `julia` or Sea-Bird SBE Data Processing are not on `PATH`.
 
 ## Quick Usage
 
@@ -49,7 +49,7 @@ Create a folder (for example `./cruise_data`) containing:
 python scripts/run_pipeline.py --config ./job_config.json
 ```
 
-Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, per-parameter `section_<param>.png`, and dual-panel `ts_diagram.png` via `scripts/plot_ts_diagram.R` combining T–S upstream envelopes, Isopycnal Spiciness $\pi$ vs. $\sigma_\theta$, and an automatic location inset map when `sf`/`rnaturalearth` are available; see [`templates/job_config_template.json`](./templates/job_config_template.json) for config keys and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for end-member details). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
+Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, per-parameter `section_<param>.png`, and dual-panel `ts_diagram.png` via `scripts/plot_ts_diagram.py` combining T–S upstream envelopes, Isopycnal Spiciness $\pi$ vs. $\sigma_\theta$, and an automatic location inset map; see [`docs/ts_spiciness.md`](./docs/ts_spiciness.md), [`templates/job_config_template.json`](./templates/job_config_template.json) for config keys, and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for end-member details). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
 
 ### Public Demo Dataset (ODB `ctd15moa` Summer Climatology)
 
@@ -67,7 +67,7 @@ To re-render plots without re-running CTD conversion or `DIVAnd`:
 python scripts/run_pipeline.py --config ./job_config.json --step plot
 ```
 
-### Docker (No local R, Julia, or GDAL setup)
+### Docker (No local Python or Julia setup)
 
 ```bash
 docker compose up --build

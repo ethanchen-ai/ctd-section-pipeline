@@ -70,14 +70,12 @@ def _build_example_job_config(
 
 
 _DATCNV_BIN = _resolve_datcnv()
-_RSCRIPT_BIN = _resolve_binary("Rscript", "RSCRIPT_BIN")
 _JULIA_BIN = _resolve_binary("julia", "JULIA_BIN")
 _RUN_EXAMPLES_E2E = os.environ.get("CTD_RUN_EXAMPLES_E2E") == "1"
 _MISSING_TOOLS = [
     name
     for name, path in [
         ("DatCnvW.exe", _DATCNV_BIN),
-        ("Rscript", _RSCRIPT_BIN),
         ("julia", _JULIA_BIN),
     ]
     if not path
@@ -89,7 +87,7 @@ _E2E_SKIP_REASON = (
 )
 _NEGATIVE_MISSING = [
     name
-    for name, path in [("DatCnvW.exe", _DATCNV_BIN), ("Rscript", _RSCRIPT_BIN)]
+    for name, path in [("DatCnvW.exe", _DATCNV_BIN)]
     if not path
 ]
 _NEGATIVE_SKIP_REASON = (

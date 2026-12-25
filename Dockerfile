@@ -1,30 +1,32 @@
 # ==============================================================================
 # Dockerfile for ctd-section-pipeline
-# Multi-runtime environment: R (terra, metR, patchwork) + Julia (DIVAnd) + Python
+# Multi-runtime environment: Python (matplotlib/scipy/numpy/pandas) + Julia (DIVAnd)
 # ==============================================================================
 
-FROM rocker/geospatial:4.3.3
+FROM python:3.11-slim
 
 LABEL maintainer="Oceanographic Research Team"
 LABEL description="Containerized environment for CTD data processing, DIVAnd interpolation, and ODV section plotting"
 
-# 1. 安裝系統相依與 Python
+# 1. 安裝系統相依套件
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    python3 \
-    python3-pip \
-    python3-dev \
-    wget \
     curl \
     ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# 2. 安裝 Python 套件 (Word 表格解析、水瓶表填寫等)
-RUN pip3 install --no-cache-dir \
+# 2. 安裝 Python 套件 (資料處理、地形讀取、科學繪圖、Word/Excel 解析)
+RUN pip install --no-cache-dir \
     numpy \
-    openpyxl \
+    pandas \
+    scipy \
+    matplotlib \
+    tifffile \
+    gsw \
+    cmocean \
     python-docx \
-    python-dotenv \
-    requests
+    openpyxl \
+    requests \
+    python-dotenv
 
 # 3. 安裝 Julia 1.10 LTS 並預先編譯 DIVAnd 套件
 ENV JULIA_VERSION=1.10.2
@@ -36,13 +38,9 @@ ENV PATH="${JULIA_DIR}/bin:${PATH}"
 # 預裝 Julia DIVAnd 套件
 RUN julia -e 'using Pkg; Pkg.add(["DIVAnd", "DelimitedFiles"]); using DIVAnd'
 
-# 4. 安裝 R 水文繪圖必要套件
-RUN R -e 'install.packages(c("metR", "ggrepel", "patchwork", "jsonlite", "oce"), repos="https://cloud.r-project.org")'
-
-# 5. 建立工作區
+# 4. 建立工作區
 WORKDIR /workspace
 
 # 預設執行主調度腳本
-ENTRYPOINT ["python3", "scripts/run_pipeline.py"]
+ENTRYPOINT ["python", "scripts/run_pipeline.py"]
 CMD ["--help"]
-

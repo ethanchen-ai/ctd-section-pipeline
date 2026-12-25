@@ -469,7 +469,7 @@ def main() -> None:
     parser.add_argument(
         "--export-bottle-points",
         default=None,
-        help="Optional CSV path to export X_Coord,Depth bottle points for plot_ctd_section.R",
+        help="Optional CSV path to export X_Coord,Depth bottle points for plot_ctd_section.py",
     )
     parser.add_argument(
         "--bottle-points-casts",
