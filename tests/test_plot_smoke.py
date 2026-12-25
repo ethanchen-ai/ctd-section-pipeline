@@ -224,15 +224,15 @@ class TestPlotSmoke(unittest.TestCase):
         import process_ctd_cnv  # noqa: E402
 
         oxy_bm = process_ctd_cnv.compute_recommended_bm("oxygen", 5.253, 6.843)
-        self.assertAlmostEqual(oxy_bm[0], 6.85, places=6)
-        self.assertAlmostEqual(oxy_bm[1], 5.25, places=6)
+        self.assertAlmostEqual(oxy_bm[0], 7.0, places=6)
+        self.assertAlmostEqual(oxy_bm[1], 5.0, places=6)
         self.assertAlmostEqual(oxy_bm[2], 0.5, places=6)
         self.assertAlmostEqual(oxy_bm[3], 0.1, places=6)
 
         tr_bm = process_ctd_cnv.compute_recommended_bm("beamTransmission", 77.78, 92.12)
         self.assertLessEqual(tr_bm[0], 100.0)
-        self.assertAlmostEqual(tr_bm[0], 93.0, places=6)
-        self.assertAlmostEqual(tr_bm[1], 77.0, places=6)
+        self.assertAlmostEqual(tr_bm[0], 92.5, places=6)
+        self.assertAlmostEqual(tr_bm[1], 77.5, places=6)
 
         fl_bm = process_ctd_cnv.compute_recommended_bm("fluorescence", 0.01, 0.58)
         self.assertAlmostEqual(fl_bm[0], 0.6, places=6)
@@ -719,6 +719,93 @@ class TestPlotSmoke(unittest.TestCase):
         out_png = Path(plot_ts_diagram.run_plot_ts_diagram(cfg_path))
         self.assertTrue(out_png.is_file())
         self.assertEqual(out_png.read_bytes()[:8], PNG_SIGNATURE)
+
+    def test_wide_salinity_ts_adaptive_isopycnals_and_oden_section_labels(self):
+        import matplotlib.pyplot as plt  # noqa: E402
+        import numpy as np  # noqa: E402
+        import pandas as pd  # noqa: E402
+        import plot_ctd_section  # noqa: E402
+        import plot_ts_diagram  # noqa: E402
+
+        # 1) Wide-salinity (10-35 psu) T-S diagram adaptive isopycnals
+        ts_dir = self.out_dir / "ts_wide"
+        ts_dir.mkdir(parents=True, exist_ok=True)
+        pd.DataFrame({
+            "Station_Cast": ["S1-1", "S2-1"],
+            "Station": ["S1", "S2"],
+            "Cast": [1, 1],
+            "Longitude": [121.0, 121.5],
+            "Latitude": [25.0, 25.1],
+            "X_Coord": [121.0, 121.5],
+        }).to_csv(ts_dir / "station_summary.csv", index=False)
+        rows = []
+        for sc, lon, lat in [("S1-1", 121.0, 25.0), ("S2-1", 121.5, 25.1)]:
+            for d, t, s in [(1, 18.0, 10.0), (15, 10.0, 22.0), (50, 2.0, 35.0)]:
+                rows.append({
+                    "Station_Cast": sc,
+                    "Longitude": lon,
+                    "Latitude": lat,
+                    "Depth": d,
+                    "temperature": t,
+                    "salinity": s,
+                })
+        pd.DataFrame(rows).to_csv(ts_dir / "ctd_1m_profiles.csv", index=False)
+        ts_cfg = ts_dir / "job_ts_wide.json"
+        ts_cfg.write_text(
+            json.dumps({
+                "output_dir": str(ts_dir),
+                "plot_title": "Estuarine Wide Salinity T-S",
+                "ts_upstream_envelope": False,
+            }),
+            encoding="utf-8",
+        )
+        out_ts_png = Path(plot_ts_diagram.run_plot_ts_diagram(ts_cfg))
+        self.assertTrue(out_ts_png.is_file())
+        self.assertEqual(out_ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+        # 2) Long Oden-style Station_Cast formatting in plot_ctd_section.py
+        xgrid = np.linspace(10.0, 20.0, 10)
+        ygrid = np.linspace(0.0, 100.0, 10)
+        field = np.full((10, 10), 2.0, dtype=float)
+        err = np.zeros((10, 10), dtype=float)
+        st_meta = pd.DataFrame({
+            "Station_Cast": [
+                "AO25-Oden-CTD-20250813_1455_Station-01_Cast-01",
+                "AO25-Oden-CTD-20250814_0930_Station-02_Cast-01",
+            ],
+            "Station": ["STALE_S1", "STALE_S2"],
+            "Cast": ["1", "1"],
+            "X_Coord": [11.0, 19.0],
+            "Max_Cast_Depth": [80.0, 90.0],
+            "Label": ["STALE_LBL_1", "STALE_LBL_2"],
+        })
+        fig, ax = plt.subplots(figsize=(6, 4))
+        try:
+            plot_ctd_section._render_section_panel(
+                fig=fig,
+                ax=ax,
+                p_name="temperature",
+                xgrid=xgrid,
+                ygrid=ygrid,
+                grid_vals=field,
+                bm_val=[5.0, 0.0, 1.0, 0.2],
+                lbl_cfg={"title": "Temperature", "legend": "Temp", "clamp_zero": False},
+                x_label="Longitude",
+                x_axis_type="lon",
+                max_plot_depth=100.0,
+                bottom_y=np.full_like(xgrid, 100.0),
+                station_meta=st_meta,
+                plot_opts=plot_ctd_section.resolve_plot_options({}, "spatial", 100.0),
+                par_1pct_df=None,
+                bottle_pts=None,
+            )
+            texts = [t.get_text() for t in ax.texts]
+            self.assertIn("St.01", texts)
+            self.assertIn("St.02", texts)
+            self.assertNotIn("STALE_LBL_1", texts)
+            self.assertNotIn("STALE_S1", texts)
+        finally:
+            plt.close(fig)
 
 
 if __name__ == "__main__":

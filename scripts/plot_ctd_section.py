@@ -591,10 +591,10 @@ def _render_section_panel(
 
     # Top margin station labels with vertical leader lines
     top_margin_y = -0.13 * max_plot_depth
-    if "Station" in station_meta.columns and "Cast" in station_meta.columns:
-        unified_labels = format_station_labels(station_meta["Station"].tolist(), station_meta["Cast"].tolist())
-    elif "Station_Cast" in station_meta.columns:
+    if "Station_Cast" in station_meta.columns:
         unified_labels = format_station_labels(station_meta["Station_Cast"].tolist())
+    elif "Station" in station_meta.columns and "Cast" in station_meta.columns:
+        unified_labels = format_station_labels(station_meta["Station"].tolist(), station_meta["Cast"].tolist())
     else:
         unified_labels = [str(r.get("Label") or "") for _, r in station_meta.iterrows()]
 
