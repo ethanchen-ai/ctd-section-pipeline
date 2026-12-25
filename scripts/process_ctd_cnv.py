@@ -329,6 +329,19 @@ def generate_datcnv_psa(
     return out_p
 
 
+def _psa_has_nonzero_alignctd_advance(psa_path: str | Path) -> bool:
+    """Return True if an AlignCTD .psa contains any non-zero advance value."""
+    txt = Path(psa_path).read_text(encoding="utf-8", errors="replace")
+    vals = re.findall(r'<ValArrayItem\b[^>]*\bvalue="([^"]+)"', txt)
+    for v in vals:
+        try:
+            if abs(float(v)) > 0.0:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 def generate_alignctd_psa(
     xmlcon_path: str | Path,
     psa_out_path: str | Path,
@@ -372,6 +385,19 @@ def generate_alignctd_psa(
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_p
+
+
+def _psa_has_nonzero_alignctd_advance(psa_path: str | Path) -> bool:
+    """Return True if an AlignCTD .psa contains any non-zero advance value."""
+    txt = Path(psa_path).read_text(encoding="utf-8", errors="replace")
+    vals = re.findall(r'<ValArrayItem\b[^>]*\bvalue="([^"]+)"', txt)
+    for v in vals:
+        try:
+            if abs(float(v)) > 0.0:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def generate_derive_psa(
@@ -422,6 +448,19 @@ def generate_derive_psa(
     out_p.parent.mkdir(parents=True, exist_ok=True)
     out_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_p
+
+
+def _psa_has_nonzero_alignctd_advance(psa_path: str | Path) -> bool:
+    """Return True if an AlignCTD .psa contains any non-zero advance value."""
+    txt = Path(psa_path).read_text(encoding="utf-8", errors="replace")
+    vals = re.findall(r'<ValArrayItem\b[^>]*\bvalue="([^"]+)"', txt)
+    for v in vals:
+        try:
+            if abs(float(v)) > 0.0:
+                return True
+        except ValueError:
+            continue
+    return False
 
 
 def resolve_builtin_psa_dir() -> Path:
@@ -523,6 +562,13 @@ def run_standard_sbe_chain(
             )
         elif step == "AlignCTD":
             generate_alignctd_psa(xmlcon_path, step_psa, current_input.parent, out_dir_p, name_append=suffix)
+            if not _psa_has_nonzero_alignctd_advance(step_psa):
+                print(
+                    f"[Sea-Bird 7-Step {step}] {current_input.name} -> (skipped: all advance values are 0.0 s; passing Filter output directly to CellTM)",
+                    flush=True,
+                )
+                accum_stem = accum_stem[: -len(suffix)] if suffix else accum_stem
+                continue
         elif step == "Derive":
             generate_derive_psa(
                 xmlcon_path, step_psa, current_input.parent, out_dir_p,
@@ -784,6 +830,14 @@ def _cnv_has_required_params(cnv_path: Path, selected_params: list[str] | None =
     }
     for p in selected_params:
         pl = p.lower()
+        if pl == "sigmatheta":
+            has_sigma = any(re.search(r"^sigma", c) for c in codes)
+            has_ts = any(re.search(patterns["temperature"], c) for c in codes) and any(
+                re.search(patterns["salinity"], c) for c in codes
+            )
+            if not (has_sigma or has_ts):
+                return False
+            continue
         pat = patterns.get(pl)
         if pat:
             if not any(re.search(pat, c) for c in codes):
@@ -1169,6 +1223,22 @@ def run_process_config(config_path: str | Path) -> None:
             col = _match_param_column(down_data, p)
             if col is not None:
                 param_arrays[p] = np.asarray(down_data[col], dtype=float)
+            elif p.lower() == "sigmatheta":
+                t_col = _match_param_column(down_data, "temperature")
+                s_col = _match_param_column(down_data, "salinity")
+                if t_col is not None and s_col is not None:
+                    p_col = _match_param_column(down_data, "pressure") or _match_param_column(down_data, "prDM")
+                    p_arr = np.asarray(down_data[p_col], dtype=float) if p_col is not None else depth_vec
+                    from plot_ts_diagram import compute_sigma_theta
+                    param_arrays[p] = compute_sigma_theta(
+                        np.asarray(down_data[s_col], dtype=float),
+                        np.asarray(down_data[t_col], dtype=float),
+                        p_arr,
+                    )
+                    print(f"[CNV] {cast_id}: 已由 T/S/P 自動計算 {p} (UNESCO EOS-80)", flush=True)
+                else:
+                    print(f"[警告] 在 {cast_id} 中找不到參數 '{p}' 且缺少 T/S，以 NA 填補。", flush=True)
+                    param_arrays[p] = np.full(len(depth_vec), np.nan, dtype=float)
             else:
                 print(f"[警告] 在 {cast_id} 中找不到參數 '{p}'，以 NA 填補。", flush=True)
                 param_arrays[p] = np.full(len(depth_vec), np.nan, dtype=float)

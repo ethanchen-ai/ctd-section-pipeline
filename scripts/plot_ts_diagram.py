@@ -25,6 +25,7 @@ import numpy as np
 import pandas as pd
 from matplotlib.patches import Polygon
 from matplotlib.ticker import FuncFormatter, MaxNLocator, MultipleLocator
+from matplotlib.transforms import Bbox
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
@@ -485,6 +486,16 @@ def _resolve_inset_bathy_tif(
     return bathy_tif
 
 
+def _bboxes_overlap(a: Bbox, b: Bbox, pad: float = 2.0) -> bool:
+    """Return True if two display-space bounding boxes overlap within pad pixels."""
+    return not (
+        a.x1 + pad <= b.x0
+        or b.x1 + pad <= a.x0
+        or a.y1 + pad <= b.y0
+        or b.y1 + pad <= a.y0
+    )
+
+
 def _draw_inset_map(
     ax_parent: plt.Axes,
     out_dir: Path,
@@ -493,8 +504,9 @@ def _draw_inset_map(
     upstream_env: dict[str, Any] | None,
     wm_palette: dict[str, str],
     bathy_tif: str | None,
-) -> None:
-    """Draw compact location inset map in the lower-left of Panel A with true geographic aspect."""
+    bounds: tuple[float, float, float, float] = (0.14, 0.05, 0.84, 0.48),
+) -> plt.Axes:
+    """Draw compact location map in the right sidebar below legends with true geographic aspect."""
     up_pts = upstream_env["points"] if (upstream_env and len(upstream_env.get("points", [])) > 0) else None
 
     all_lon = list(stn_coords["lon"].to_numpy(dtype=float))
@@ -503,13 +515,24 @@ def _draw_inset_map(
         all_lon.extend(up_pts["lon"].to_numpy(dtype=float))
         all_lat.extend(up_pts["lat"].to_numpy(dtype=float))
 
-    map_xlim = (min(all_lon) - 0.6, max(all_lon) + 0.6)
-    map_ylim = (min(all_lat) - 0.5, max(all_lat) + 0.5)
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    from plot_style import choose_degree_tick_step, ensure_map_aspect_bbox, format_degree_tick
+
+    w_box, e_box, s_box, n_box = ensure_map_aspect_bbox(
+        min(all_lon) - 0.6,
+        max(all_lon) + 0.6,
+        min(all_lat) - 0.5,
+        max(all_lat) + 0.5,
+    )
+    map_xlim = (w_box, e_box)
+    map_ylim = (s_box, n_box)
     mean_lat = 0.5 * (map_ylim[0] + map_ylim[1])
     cos_lat = max(0.1, math.cos(math.radians(mean_lat)))
 
-    ax_in = ax_parent.inset_axes([0.068, 0.035, 0.34, 0.42])
-    ax_in.set_anchor("SW")
+    ax_in = ax_parent.inset_axes(list(bounds))
+    ax_in.set_anchor("N")
     ax_in.set_facecolor("#eef5fb")
 
     resolved_tif = _resolve_inset_bathy_tif(out_dir, bathy_tif, map_xlim, map_ylim)
@@ -534,7 +557,7 @@ def _draw_inset_map(
             ax_in.scatter(
                 grp["lon"],
                 grp["lat"],
-                s=14,
+                s=12,
                 color=wm_palette.get(str(wm), "#64748b"),
                 zorder=3,
             )
@@ -546,56 +569,22 @@ def _draw_inset_map(
         stn_ord["lon"],
         stn_ord["lat"],
         marker="D",
-        s=24,
+        s=22,
         c=diamond_cols,
         edgecolor="#1a1a1a",
         linewidth=0.7,
         zorder=5,
     )
 
-    script_dir = str(Path(__file__).resolve().parent)
-    if script_dir not in sys.path:
-        sys.path.insert(0, script_dir)
-    from plot_style import format_degree_tick
-
-    halo_in = [pe.withStroke(linewidth=1.8, foreground="white")]
-    x_span_in = max(map_xlim[1] - map_xlim[0], 1e-6)
-    y_span_in = max(map_ylim[1] - map_ylim[0], 1e-6)
-    for idx_in, (_, r) in enumerate(stn_ord.iterrows()):
-        lbl_txt = str(r.get("Display_Label") or r["Station_Cast"])
-        lon_v = float(r["lon"])
-        lat_v = float(r["lat"])
-        # Alternate above/below along transect to prevent overlap between neighboring St.N1..St.N5 labels
-        above = (idx_in % 2 == 0)
-        if lat_v > map_ylim[1] - 0.10 * y_span_in:
-            above = False
-        elif lat_v < map_ylim[0] + 0.10 * y_span_in:
-            above = True
-        dx_pt = -3.0 if lon_v > map_xlim[1] - 0.12 * x_span_in else (3.0 if lon_v < map_xlim[0] + 0.12 * x_span_in else 0.0)
-        dy_pt = 4.5 if above else -5.5
-        ha_in = "right" if dx_pt < 0 else ("left" if dx_pt > 0 else "center")
-        va_in = "bottom" if above else "top"
-        ax_in.annotate(
-            lbl_txt,
-            xy=(lon_v, lat_v),
-            xytext=(dx_pt, dy_pt),
-            textcoords="offset points",
-            ha=ha_in,
-            va=va_in,
-            fontsize=6.8,
-            fontweight="bold",
-            color="#0f172a",
-            path_effects=halo_in,
-            zorder=6,
-        )
-
     ax_in.set_xlim(map_xlim)
     ax_in.set_ylim(map_ylim)
-    ax_in.set_aspect(1.0 / cos_lat)
-    span_deg = max(map_xlim[1] - map_xlim[0], map_ylim[1] - map_ylim[0])
-    tick_step = 1.0 if span_deg <= 6.5 else 2.0
-    ax_in.xaxis.set_major_locator(MultipleLocator(tick_step))
-    ax_in.yaxis.set_major_locator(MultipleLocator(tick_step))
+    ax_in.set_aspect(1.0 / cos_lat, adjustable="box")
+    x_span = map_xlim[1] - map_xlim[0]
+    y_span = map_ylim[1] - map_ylim[0]
+    x_tick_step = choose_degree_tick_step(x_span)
+    y_tick_step = choose_degree_tick_step(y_span)
+    ax_in.xaxis.set_major_locator(MultipleLocator(x_tick_step))
+    ax_in.yaxis.set_major_locator(MultipleLocator(y_tick_step))
     ax_in.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: format_degree_tick(x, "x")))
     ax_in.yaxis.set_major_formatter(FuncFormatter(lambda y, _pos: format_degree_tick(y, "y")))
     ax_in.tick_params(axis="both", labelsize=6.5, length=2.5, width=0.6, pad=1.5, colors="#334155")
@@ -603,6 +592,80 @@ def _draw_inset_map(
     for sp in ax_in.spines.values():
         sp.set_linewidth(0.75)
         sp.set_color("#475569")
+
+    # Collision-aware station labels: try close offsets first, then leader-line offsets;
+    # suppress any label that still overlaps a marker, another label, or the map border.
+    fig = ax_in.figure
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    map_bbox = ax_in.get_window_extent(renderer)
+
+    marker_bboxes: list[Bbox] = []
+    for _, r in stn_ord.iterrows():
+        px, py = ax_in.transData.transform((float(r["lon"]), float(r["lat"])))
+        marker_bboxes.append(Bbox.from_bounds(px - 4.5, py - 4.5, 9.0, 9.0))
+
+    candidates: list[tuple[float, float, str, str, bool]] = [
+        (0.0, 5.5, "center", "bottom", False),
+        (0.0, -6.5, "center", "top", False),
+        (5.5, 0.0, "left", "center", False),
+        (-5.5, 0.0, "right", "center", False),
+        (4.5, 4.5, "left", "bottom", False),
+        (-4.5, 4.5, "right", "bottom", False),
+        (4.5, -5.0, "left", "top", False),
+        (-4.5, -5.0, "right", "top", False),
+        (0.0, 12.0, "center", "bottom", True),
+        (0.0, -13.0, "center", "top", True),
+        (11.0, 6.0, "left", "bottom", True),
+        (-11.0, 6.0, "right", "bottom", True),
+        (11.0, -7.0, "left", "top", True),
+        (-11.0, -7.0, "right", "top", True),
+    ]
+
+    halo_in = [pe.withStroke(linewidth=1.8, foreground="white")]
+    placed_bboxes: list[Bbox] = []
+    for idx_in, (_, r) in enumerate(stn_ord.iterrows()):
+        lbl_txt = str(r.get("Display_Label") or r["Station_Cast"])
+        lon_v = float(r["lon"])
+        lat_v = float(r["lat"])
+        # Alternate vertical preference along transect for balanced visual rhythm
+        ordered_cands = candidates if (idx_in % 2 == 0) else [candidates[1], candidates[0], *candidates[2:]]
+        for dx_pt, dy_pt, ha_in, va_in, use_leader in ordered_cands:
+            arrow_kw = dict(arrowstyle="-", color="#64748b", lw=0.6, shrinkA=0, shrinkB=2.5) if use_leader else None
+            ann = ax_in.annotate(
+                lbl_txt,
+                xy=(lon_v, lat_v),
+                xytext=(dx_pt, dy_pt),
+                textcoords="offset points",
+                ha=ha_in,
+                va=va_in,
+                fontsize=6.5,
+                fontweight="bold",
+                color="#0f172a",
+                path_effects=halo_in,
+                arrowprops=arrow_kw,
+                zorder=6,
+            )
+            fig.canvas.draw()
+            tbox = ann.get_window_extent(renderer)
+            in_bounds = (
+                tbox.x0 >= map_bbox.x0 + 1.5
+                and tbox.x1 <= map_bbox.x1 - 1.5
+                and tbox.y0 >= map_bbox.y0 + 1.5
+                and tbox.y1 <= map_bbox.y1 - 1.5
+            )
+            if not in_bounds:
+                ann.remove()
+                continue
+            collides_label = any(_bboxes_overlap(tbox, pb, pad=2.0) for pb in placed_bboxes)
+            collides_marker = any(_bboxes_overlap(tbox, mb, pad=1.0) for mb in marker_bboxes)
+            if collides_label or collides_marker:
+                ann.remove()
+                continue
+            placed_bboxes.append(tbox)
+            break
+
+    return ax_in
 
 
 
@@ -749,8 +812,12 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     d_lo, d_hi = int(round(df["Depth"].min())), int(round(df["Depth"].max()))
     subtitle_txt = (f"{clim_label}  |  " if clim_label else "") + f"{n_casts} casts ({d_lo}-{d_hi} m)"
 
-    # Create single-panel figure
-    fig, ax_ts = plt.subplots(1, 1, figsize=(9.6, 6.4), dpi=FIGURE_DPI)
+    # Create two-column layout: main T-S diagram on left, dedicated right sidebar for legends + map
+    fig = plt.figure(figsize=(10.6, 6.4), dpi=FIGURE_DPI)
+    gs = fig.add_gridspec(1, 2, width_ratios=[2.45, 1.0], left=0.075, right=0.975, top=0.875, bottom=0.10, wspace=0.06)
+    ax_ts = fig.add_subplot(gs[0])
+    ax_side = fig.add_subplot(gs[1])
+    ax_side.axis("off")
 
     # =========================================================================
     # Panel A: T-S Diagram
@@ -828,26 +895,43 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
         sp.set_linewidth(SPINE_LW)
         sp.set_color("#1a1a1a")
 
-    leg_stn = ax_ts.legend(
+    n_st_leg = len(stn_handles)
+    stn_ncol = 2 if n_st_leg > 12 else 1
+    stn_fs = 6.6 if n_st_leg > 20 else (7.0 if n_st_leg > 12 else 8.2)
+    stn_title_fs = 8.2 if n_st_leg > 12 else 9.0
+    stn_label_sp = 0.22 if n_st_leg > 12 else 0.4
+    stn_col_sp = 0.65 if n_st_leg > 12 else 0.9
+    stn_handle_len = 1.1 if n_st_leg > 12 else 1.5
+    leg_stn = ax_side.legend(
         handles=stn_handles,
         title="Stations",
-        bbox_to_anchor=(1.02, 1.0),
+        bbox_to_anchor=(0.0, 1.0),
         loc="upper left",
+        ncol=stn_ncol,
+        columnspacing=stn_col_sp,
+        handlelength=stn_handle_len,
+        labelspacing=stn_label_sp,
         borderaxespad=0.0,
-        fontsize=8.5,
-        title_fontsize=9.0,
+        fontsize=stn_fs,
+        title_fontsize=stn_title_fs,
         frameon=True,
         facecolor="white",
         framealpha=0.95,
         edgecolor="#cbd5e1",
     )
-    ax_ts.add_artist(leg_stn)
+    ax_side.add_artist(leg_stn)
+
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    inv_side = ax_side.transAxes.inverted()
+    leg_stn_bbox = leg_stn.get_window_extent(renderer).transformed(inv_side)
+    sidebar_y_bottom = float(leg_stn_bbox.y0)
 
     if env_handles:
-        ax_ts.legend(
+        leg_env = ax_side.legend(
             handles=env_handles,
             title="Upstream Ref.",
-            bbox_to_anchor=(1.02, 0.66),
+            bbox_to_anchor=(0.0, max(0.0, sidebar_y_bottom - 0.025)),
             loc="upper left",
             borderaxespad=0.0,
             fontsize=8.0,
@@ -857,8 +941,12 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             framealpha=0.95,
             edgecolor="#cbd5e1",
         )
+        ax_side.add_artist(leg_env)
+        fig.canvas.draw()
+        leg_env_bbox = leg_env.get_window_extent(renderer).transformed(inv_side)
+        sidebar_y_bottom = float(leg_env_bbox.y0)
 
-    # Inset location map
+    # Location map in lower-right sidebar strictly below legends
     bathy_tif = cfg.get("bathy_tif") or cfg.get("gebco_tif")
     if not bathy_tif or not Path(str(bathy_tif)).is_file():
         for cand_bathy in [out_dir / "bathy.tif", *sorted(out_dir.glob("bathymetry_*.tif"))]:
@@ -868,11 +956,13 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
     if stn_coords is not None and len(stn_coords) > 0:
         stn_coords["Display_Label"] = stn_coords["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
-        _draw_inset_map(ax_ts, out_dir, stn_coords, stn_colors, upstream_env, wm_palette, bathy_tif)
+        map_bottom = 0.04
+        map_top = max(map_bottom + 0.18, sidebar_y_bottom - 0.035)
+        map_bounds = (0.14, map_bottom, 0.84, map_top - map_bottom)
+        _draw_inset_map(ax_side, out_dir, stn_coords, stn_colors, upstream_env, wm_palette, bathy_tif, bounds=map_bounds)
 
-    fig.suptitle(plot_title, fontweight="bold", fontsize=13.5, y=0.975)
-    fig.text(0.5, 0.922, subtitle_txt, ha="center", va="top", fontsize=9.5, color="#475569")
-    fig.tight_layout(rect=[0.0, 0.0, 1.0, 0.895])
+    fig.suptitle(plot_title, fontweight="bold", fontsize=13.5, y=0.965)
+    fig.text(0.5, 0.915, subtitle_txt, ha="center", va="top", fontsize=9.5, color="#475569")
 
     out_file = out_dir / "ts_diagram.png"
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -598,7 +598,25 @@ def _render_section_panel(
     else:
         unified_labels = [str(r.get("Label") or "") for _, r in station_meta.iterrows()]
 
+    n_st = len(station_meta)
+    x_lo, x_hi = float(xgrid[0]), float(xgrid[-1])
+    x_span = max(x_hi - x_lo, 1e-9)
+    min_gap = 0.09 if is_combined else 0.06
+    keep_label_indices: set[int] = set()
+    if n_st > 0:
+        keep_label_indices.add(0)
+        keep_label_indices.add(n_st - 1)
+        last_kept_frac = (float(station_meta.iloc[0]["X_Coord"]) - x_lo) / x_span
+        end_frac = (float(station_meta.iloc[-1]["X_Coord"]) - x_lo) / x_span
+        for idx_st in range(1, n_st - 1):
+            frac = (float(station_meta.iloc[idx_st]["X_Coord"]) - x_lo) / x_span
+            if (frac - last_kept_frac) >= min_gap and (end_frac - frac) >= min_gap * 0.85:
+                keep_label_indices.add(idx_st)
+                last_kept_frac = frac
+
     for idx_st, (_, st_row) in enumerate(station_meta.iterrows()):
+        if idx_st not in keep_label_indices:
+            continue
         xv = float(st_row["X_Coord"])
         lbl = unified_labels[idx_st]
         ax.plot([xv, xv], [0.0, top_margin_y * 0.35], color="#555555", linewidth=0.6, zorder=6)
@@ -766,12 +784,12 @@ def run_plot_section(config_path: str | Path) -> None:
     )
 
     x_label_map = {
-        "lon": "Longitude (°E)",
-        "lat": "Latitude (°N)",
+        "lon": "Longitude",
+        "lat": "Latitude",
         "dist": "Distance along transect (km)",
         "time": "Elapsed Time (hours)",
     }
-    x_label = x_label_map.get(x_axis_type, "Longitude (°E)")
+    x_label = x_label_map.get(x_axis_type, "Longitude")
 
     bottle_pts: pd.DataFrame | None = None
     raw_bp = str(cfg.get("bottle_points_csv") or "").strip()

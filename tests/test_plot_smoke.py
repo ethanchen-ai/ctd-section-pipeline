@@ -580,6 +580,30 @@ class TestPlotSmoke(unittest.TestCase):
         self.assertEqual([s["Station"] for s in plotted_stations], ["2", "3", "4"])
         self.assertAlmostEqual(plotted_stations[0]["Latitude"], 25.55)
 
+    def test_ensure_map_aspect_bbox_and_tick_step(self):
+        import math
+        import plot_style  # noqa: E402
+
+        # High-latitude narrow-lon expansion (76.5N along 30E)
+        w, e, s, n = plot_style.ensure_map_aspect_bbox(29.0, 31.0, 75.0, 78.0)
+        cos_hi = math.cos(math.radians(0.5 * (s + n)))
+        self.assertGreater(e - w, 2.0)
+        self.assertAlmostEqual((e - w) * cos_hi, 0.75 * (n - s), places=4)
+
+        # Wide-zonal narrow-lat expansion (South Atlantic 34.5S)
+        w2, e2, s2, n2 = plot_style.ensure_map_aspect_bbox(-50.0, 18.0, -35.0, -34.0)
+        cos_sa = math.cos(math.radians(0.5 * (s2 + n2)))
+        self.assertGreater(n2 - s2, 1.0)
+        self.assertAlmostEqual((e2 - w2) * cos_sa, 1.8 * (n2 - s2), places=4)
+
+        self.assertEqual(plot_style.choose_degree_tick_step(67.5), 15.0)
+        self.assertEqual(plot_style.choose_degree_tick_step(25.0), 10.0)
+        self.assertEqual(plot_style.choose_degree_tick_step(12.0), 5.0)
+        self.assertEqual(plot_style.choose_degree_tick_step(6.0), 2.0)
+        self.assertEqual(plot_style.choose_degree_tick_step(3.0), 1.0)
+        self.assertEqual(plot_style.choose_degree_tick_step(1.2), 0.5)
+        self.assertEqual(plot_style.choose_degree_tick_step(0.5), 0.25)
+
 
 if __name__ == "__main__":
     unittest.main()

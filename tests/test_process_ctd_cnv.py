@@ -361,6 +361,74 @@ class TestProcessCtdCnvPython(unittest.TestCase):
             self.assertIsNotNone(match_el, name)
             self.assertEqual(match_el.attrib.get("value"), "0", name)
 
+    def test_alignctd_zero_advance_skip_and_cnv_sigmatheta_derivation(self):
+        xml_no_o2 = self.out_dir / "no_o2_align.XMLCON"
+        xml_no_o2.write_text(
+            "<SBE_InstrumentConfiguration><SensorArray>"
+            '<Sensor index="0"><TemperatureSensor /></Sensor>'
+            '<Sensor index="1"><ConductivitySensor /></Sensor>'
+            "</SensorArray></SBE_InstrumentConfiguration>\n",
+            encoding="utf-8",
+        )
+        xml_with_o2 = self.out_dir / "with_o2_align.XMLCON"
+        xml_with_o2.write_text(
+            "<SBE_InstrumentConfiguration><SensorArray>"
+            '<Sensor index="0"><TemperatureSensor /></Sensor>'
+            '<Sensor index="1"><ConductivitySensor /></Sensor>'
+            '<Sensor index="2"><OxygenSensor /></Sensor>'
+            "</SensorArray></SBE_InstrumentConfiguration>\n",
+            encoding="utf-8",
+        )
+        psa_zero = process_ctd_cnv.generate_alignctd_psa(xml_no_o2, self.out_dir / "al_zero.psa", self.out_dir, self.out_dir)
+        psa_nonzero = process_ctd_cnv.generate_alignctd_psa(xml_with_o2, self.out_dir / "al_nonzero.psa", self.out_dir, self.out_dir)
+        self.assertFalse(process_ctd_cnv._psa_has_nonzero_alignctd_advance(psa_zero))
+        self.assertTrue(process_ctd_cnv._psa_has_nonzero_alignctd_advance(psa_nonzero))
+
+        # .cnv with T/S/P/Depth but no sigmaTheta column
+        ctd_dir = self.out_dir / "cnv_only"
+        ctd_dir.mkdir(parents=True, exist_ok=True)
+        cnv_p = ctd_dir / "1-1.cnv"
+        cnv_p.write_text(
+            "* Sea-Bird SBE 9 Data File:\n"
+            "# nvalues = 3\n"
+            "# name 0 = prDM: Pressure, Digiquartz [db]\n"
+            "# name 1 = depSM: Depth [salt water, m]\n"
+            "# name 2 = t090C: Temperature [ITS-90, deg C]\n"
+            "# name 3 = sal00: Salinity, Practical [PSU]\n"
+            "# bad_flag = -9.990e-29\n"
+            "*END*\n"
+            "   5.0   5.0  25.0  34.5\n"
+            "  10.0  10.0  24.0  34.6\n"
+            "  15.0  15.0  23.0  34.7\n",
+            encoding="utf-8",
+        )
+        self.assertTrue(process_ctd_cnv._cnv_has_required_params(cnv_p, ["temperature", "salinity", "sigmaTheta"]))
+
+        cr_csv = self.out_dir / "cr_sigma.csv"
+        cr_csv.write_text(
+            "Station_Cast,Station,Cast,Date,Start_Time,Latitude,Longitude,Bottom_Depth,Target_Depth\n"
+            "1-1,1,1,2026/07/01,0800,25.0,121.5,100,80\n",
+            encoding="utf-8",
+        )
+        cfg_p = self.out_dir / "job_sigma.json"
+        cfg_p.write_text(
+            json.dumps({
+                "ctd_dir": str(ctd_dir),
+                "cr_table_csv": str(cr_csv),
+                "output_dir": str(self.out_dir / "out_sigma"),
+                "selected_casts": ["1-1"],
+                "selected_params": ["temperature", "salinity", "sigmaTheta"],
+                "sbe_processing_mode": "datcnv_only",
+            }),
+            encoding="utf-8",
+        )
+        process_ctd_cnv.run_process_config(cfg_p)
+        prof_csv = (self.out_dir / "out_sigma" / "ctd_1m_profiles.csv").read_text(encoding="utf-8")
+        self.assertIn("sigmaTheta", prof_csv.splitlines()[0])
+        lines = [ln for ln in prof_csv.splitlines()[1:] if ln.strip()]
+        self.assertEqual(len(lines), 3)
+        self.assertNotIn("NA", lines[0])
+
 
 if __name__ == "__main__":
     unittest.main()
