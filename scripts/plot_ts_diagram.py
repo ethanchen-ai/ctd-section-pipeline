@@ -352,6 +352,92 @@ def _extract_station_coords(out_dir: Path, raw_df: pd.DataFrame, cast_col: str) 
     return None
 
 
+_NE_TAIWAN_LAT_BOUNDS = (23.5, 27.5)
+_NE_TAIWAN_LON_BOUNDS = (119.5, 124.5)
+_SUMMER_MONTHS = {6, 7, 8}
+
+
+def _parse_dates_flexible(series: pd.Series) -> pd.Series:
+    """Parse date strings across common formats (YYYY-MM-DD, YYYY/MM/DD, etc.)."""
+    try:
+        return pd.to_datetime(series, errors="coerce", format="mixed")
+    except (TypeError, ValueError):
+        return pd.to_datetime(series, errors="coerce")
+
+
+def _extract_valid_months(out_dir: Path, raw_df: pd.DataFrame, cast_col: str) -> list[int]:
+    """Extract valid sampling months from station_summary.csv or ctd_1m_profiles.csv."""
+    sum_path = out_dir / "station_summary.csv"
+    if sum_path.is_file():
+        try:
+            sum_df = pd.read_csv(sum_path, encoding="utf-8-sig")
+            date_col = _find_col_ci(sum_df, "Date")
+            if date_col:
+                parsed = _parse_dates_flexible(sum_df[date_col]).dropna()
+                if len(parsed) > 0:
+                    return parsed.dt.month.astype(int).tolist()
+        except Exception:
+            pass
+
+    date_col = _find_col_ci(raw_df, "Date")
+    if date_col:
+        sub = raw_df[[cast_col, date_col]].drop_duplicates() if cast_col in raw_df.columns else raw_df[[date_col]]
+        parsed = _parse_dates_flexible(sub[date_col]).dropna()
+        if len(parsed) > 0:
+            return parsed.dt.month.astype(int).tolist()
+    return []
+
+
+def _check_default_upstream_applicability(
+    out_dir: Path,
+    raw_df: pd.DataFrame,
+    cast_col: str,
+    explicit_enable: bool,
+) -> bool:
+    """Guard default NE Taiwan summer upstream reference by region and season."""
+    reasons: list[str] = []
+
+    stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
+    if stn_coords is not None and len(stn_coords) > 0:
+        med_lat = float(stn_coords["lat"].median())
+        med_lon = float(stn_coords["lon"].median())
+        lat_lo, lat_hi = _NE_TAIWAN_LAT_BOUNDS
+        lon_lo, lon_hi = _NE_TAIWAN_LON_BOUNDS
+        if not (lat_lo <= med_lat <= lat_hi and lon_lo <= med_lon <= lon_hi):
+            reasons.append(
+                f"測站中位數座標 ({med_lat:.2f}°N, {med_lon:.2f}°E) 超出預設東北台灣/南東海參考範圍 "
+                f"({lat_lo:.1f}-{lat_hi:.1f}°N, {lon_lo:.1f}-{lon_hi:.1f}°E)"
+            )
+
+    months = _extract_valid_months(out_dir, raw_df, cast_col)
+    if months:
+        n_summer = sum(1 for m in months if m in _SUMMER_MONTHS)
+        n_non_summer = len(months) - n_summer
+        if n_non_summer > n_summer:
+            months_str = ",".join(str(m) for m in sorted(set(months)))
+            reasons.append(
+                f"多數測站採樣月份 ([{months_str}]) 非預設夏季參考時段 (6-8 月，ODB ctd15moa time_period=15)"
+            )
+
+    if not reasons:
+        return True
+
+    reason_txt = "；".join(reasons)
+    if explicit_enable:
+        print(
+            f"[T-S] 提醒：{reason_txt}，但因設定檔明確指定 ts_upstream_envelope=true，仍強制套用預設上游包絡線。",
+            flush=True,
+        )
+        return True
+
+    print(
+        f"[T-S] 自動略過預設上游水團包絡線：{reason_txt}。"
+        "若需覆寫，請於 job_config.json 設定 ts_upstream_ref_csv（自訂參考檔）或 ts_upstream_envelope: true。",
+        flush=True,
+    )
+    return False
+
+
 def _tif_covers_bbox(tif_path: Path, lon_min: float, lon_max: float, lat_min: float, lat_max: float) -> bool:
     if read_geotiff_grid is None or not tif_path.is_file():
         return False
@@ -571,7 +657,17 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
 
     ts_water_masses = str(cfg.get("ts_water_masses") or "ne_taiwan_kuroshio").strip().lower()
     ts_season_overlay = str(cfg.get("ts_season_overlay") or "both").strip().lower()
-    ts_upstream_envelope = _is_truthy(cfg.get("ts_upstream_envelope"), default=(ts_water_masses == "ne_taiwan_kuroshio"))
+    raw_env_flag = cfg.get("ts_upstream_envelope")
+    ts_upstream_envelope = _is_truthy(raw_env_flag, default=(ts_water_masses == "ne_taiwan_kuroshio"))
+    has_custom_ref = bool(str(cfg.get("ts_upstream_ref_csv") or "").strip())
+    explicit_enable = (raw_env_flag is not None) and _is_truthy(raw_env_flag, default=False)
+    if ts_upstream_envelope and not has_custom_ref:
+        ts_upstream_envelope = _check_default_upstream_applicability(
+            out_dir,
+            raw_df,
+            cast_col,
+            explicit_enable=explicit_enable,
+        )
 
     upstream_env: dict[str, Any] | None = None
     if ts_upstream_envelope:
