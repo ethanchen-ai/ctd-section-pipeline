@@ -388,12 +388,13 @@ def resolve_data_dir(cfg: dict, cfg_file: Path) -> dict:
                     cfg["ctd_dir"] = str(data_p).replace("\\", "/")
 
         # 4. 自動搜尋本地 GEBCO 地形檔 (*.tif / *.nc)
-        if not cfg.get("bathy_tif") and not cfg.get("gebco_tif"):
+        if not cfg.get("bathy_tif") and not cfg.get("gebco_tif") and not cfg.get("gebco_nc"):
             tif_files = list(data_p.glob("*gebco*.tif")) + list(data_p.glob("*bathy*.tif")) + list(data_p.glob("*.tif"))
-            if not tif_files:
-                tif_files = list(data_p.glob("*.nc"))
+            nc_files = list(data_p.glob("*gebco*.nc")) + list(data_p.glob("*bathy*.nc")) + list(data_p.glob("*.nc"))
             if tif_files:
                 cfg["bathy_tif"] = str(tif_files[0]).replace("\\", "/")
+            elif nc_files:
+                cfg["gebco_nc"] = str(nc_files[0]).replace("\\", "/")
 
         # 5. 預設選定海洋標準 7 參數
         if not cfg.get("selected_params"):
@@ -428,7 +429,7 @@ def compute_config_hash(cfg: dict) -> str:
     """計算影響管線輸出的完整設定與輸入檔內容指紋，供檢查點失效判斷"""
     payload: dict = {k: v for k, v in cfg.items() if k != "_derived_bathy_tif"}
     search_bases = [Path(cfg[b]).resolve() for b in ("data_dir", "output_dir") if cfg.get(b)]
-    for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif", "bottle_points_csv", "bottle_list_xlsx"):
+    for path_key in ("cr_table_csv", "cr_table_doc", "bathy_tif", "gebco_tif", "gebco_nc", "bottle_points_csv", "bottle_list_xlsx"):
         p_val = cfg.get(path_key)
         if not p_val:
             continue

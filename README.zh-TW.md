@@ -17,9 +17,9 @@
 ## 核心特色
 
 1. **結合 CR Table**：自動解析技術員手抄表（`.doc` / `.docx`），精準校正測站經緯度、施放時間，並以船載測深實測值動態錨定海床。
-2. **載入公開海床地形**：支援載入 [GEBCO 2023](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球 15 角秒高解析度海床網格（GeoTIFF / NetCDF），亦可經網路動態下載覆蓋海域（含 NOAA ETOPO 2022 備援）。
+2. **載入公開海床地形**：支援原生讀取 [GEBCO 2023/2024](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球 15 角秒高解析度海床網格（透過 `gebco_nc` / `gebco_tif` / `BATHYMETRY_CACHE_DIR` 讀取 NetCDF `.nc` 或 GeoTIFF `.tif`，無需 GDAL），無覆蓋時自動聯網下載 NOAA CoastWatch 15 角秒 `GEBCO_2020.nc` / `srtm15plus.nc`（僅於雙備援皆失敗時回退至粗解析度 ETOPO1）。
 3. **嚴謹內插法 (ODV 核心演算法)**：採用與國際權威海洋學軟體 Ocean Data View (ODV) 相同的 [Julia DIVAnd](docs/divand_algorithm.zh-TW.md)（二維變分同化分析）方法，將海床作為實體邊界，無地形處保持圓形自然擴散。
-4. **ODV 視覺化**：呈現國際海洋學標準 ODV 經典 7 色色階，標示測站實際採樣垂直軌跡線、底端標記與海面標籤，搭配純灰海床遮罩。
+4. **ODV 視覺化與統一期刊樣式**：呈現國際海洋學標準 ODV 經典 7 色色階、整數化等值線與色階端點（`extend="both"`）、深炭灰海床遮罩（`#3a3a3a`），並透過 `scripts/plot_style.py` 統一三張圖表之 `St.<N>` 測站命名與經緯度刻度格式。
 5. **本地運算與隱私保護**：AI Agent 僅負責解析需求並產出設定檔，所有 CTD 原始觀測數據與密集變分計算全留在本機執行，確保未出版之科研數據不外洩。
 
 ---
@@ -56,8 +56,9 @@ ctd-section-pipeline/
     ├── process_ctd_cnv.py    # SBE 轉檔、下放濾除與 1m 網格化
     ├── ensure_julia_divand.py# Julia 與 DIVAnd.jl 套件自檢
     ├── run_divand_section.jl# Julia 二維變分插值 (支援各參數專屬長度設定)
+    ├── plot_style.py        # 跨圖表共用期刊樣式、St.<N> 命名與經緯度刻度格式
     ├── plot_ctd_section.py  # ODV 斷面圖出圖 (Pure Python + Matplotlib)
-    └── plot_ts_diagram.py   # T-S 與等密度面辣度 (π) 雙面板圖 (含多水團上游包絡線)
+    └── plot_ts_diagram.py   # T-S 與等密度面單面板圖 (含多水團上游包絡線與位置小圖)
 ```
 
 ---
@@ -128,6 +129,16 @@ python scripts/run_pipeline.py --config ./job_config.json
 
 執行完成後，打開 `./cruise_data/output/` 資料夾查看成果圖表：
 - **`section_ALL_combined.png`**：所有選定參數的出版級合併大圖（包含溫、鹽、螢光、溶氧等）。
+
+### 執行測試
+
+```bash
+# 快速純 Python 單元與繪圖冒煙測試（免 Julia）
+python -m unittest tests.test_plot_smoke tests.test_process_ctd_cnv tests.test_run_pipeline tests.test_parse_cr_table tests.test_fill_bottle_list
+
+# Julia DIVAnd 變分內插契約測試（需 Julia 與 DIVAnd.jl）
+python -m unittest tests.test_julia_divand_smoke
+```
 - **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
 - **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.py` 產出 T–S 溫鹽圖（含多水團上游包絡線、$\sigma_\theta$ 等密度線與自動位置小地圖；完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。
 - **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。

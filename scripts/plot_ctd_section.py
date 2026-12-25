@@ -28,7 +28,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap
-from matplotlib.ticker import FormatStrFormatter, MaxNLocator
+from matplotlib.ticker import FormatStrFormatter, FuncFormatter, MaxNLocator, MultipleLocator
 from scipy.interpolate import RegularGridInterpolator, UnivariateSpline
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -36,6 +36,13 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from download_bathymetry import read_geotiff_grid  # noqa: E402
+from plot_style import (  # noqa: E402
+    FIGURE_DPI,
+    SPINE_LW,
+    apply_journal_rcparams,
+    format_degree_tick,
+    format_station_labels,
+)
 
 ODV_COLOURS = ["#feb483", "#d31f2a", "#ffc000", "#27ab19", "#0db5e6", "#7139fe", "#d16cfa"]
 
@@ -79,13 +86,7 @@ DEFAULT_LABELS: dict[str, dict[str, Any]] = {
 
 
 def _configure_journal_style() -> None:
-    plt.rcParams.update({
-        "font.family": "sans-serif",
-        "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica", "Liberation Sans"],
-        "axes.unicode_minus": False,
-        "figure.facecolor": "white",
-        "axes.facecolor": "white",
-    })
+    apply_journal_rcparams()
 
 
 def haversine_km(lon1: Any, lat1: Any, lon2: Any, lat2: Any) -> Any:
@@ -171,7 +172,7 @@ def build_bottom_polygon(
 
             st_lons = st["Longitude"].to_numpy(dtype=float)
             st_lats = st["Latitude"].to_numpy(dtype=float)
-            pts_lon, pts_lat = _sample_polyline(st_lons, st_lats, n_samples=500)
+            pts_lon, pts_lat = _sample_polyline(st_lons, st_lats, n_samples=400)
 
             interp = RegularGridInterpolator(
                 (glat, glon), gz, method="linear", bounds_error=False, fill_value=np.nan
@@ -196,15 +197,8 @@ def build_bottom_polygon(
 
                 st_x = st["X_Coord"].to_numpy(dtype=float)
                 st_cr_depth = st["Bottom_Depth"].to_numpy(dtype=float)
-                gebco_min = float(np.min(depth_vec))
-                gebco_max = float(np.max(depth_vec))
-
-                if len(np.unique(x_vec)) >= 4:
-                    d_pred = np.clip(_smooth_profile(x_vec, depth_vec, x_vec, spar=spar), gebco_min, gebco_max)
-                    st_gebco_pred = np.clip(_smooth_profile(x_vec, depth_vec, st_x, spar=spar), gebco_min, gebco_max)
-                else:
-                    d_pred = _interp_dedup(x_vec, depth_vec, x_vec)
-                    st_gebco_pred = _interp_dedup(x_vec, depth_vec, st_x)
+                d_pred = depth_vec
+                st_gebco_pred = _interp_dedup(x_vec, depth_vec, st_x)
 
                 st_offset = st_cr_depth - st_gebco_pred
                 if len(np.unique(st_x)) >= 2:
@@ -406,6 +400,42 @@ def _make_contour_levels(vmin: float, vmax: float, step: float) -> np.ndarray:
     return np.linspace(start, stop, n)
 
 
+def _resolve_odv_limits_and_step(
+    p_name: str,
+    bm_val: list[float],
+    clamp_zero: bool,
+    is_custom_bm: bool,
+) -> tuple[float, float, float]:
+    """Return clean rounded (vmin, vmax, major_step) for ODV-style colorbars and contours."""
+    vmin, vmax = float(bm_val[1]), float(bm_val[0])
+    major_step = float(bm_val[2]) if len(bm_val) > 2 and bm_val[2] > 0 else 1.0
+    p_low = p_name.lower()
+
+    if not is_custom_bm:
+        if "temp" in p_low:
+            major_step = 2.5
+            round_step = 5.0
+        elif "sal" in p_low:
+            major_step = 0.2
+            round_step = 0.2
+        elif "sigma" in p_low or "dens" in p_low:
+            major_step = 0.5
+            round_step = 0.5
+        else:
+            round_step = major_step
+
+        vmin = math.floor((vmin + 1e-9) / round_step) * round_step
+        vmax = math.ceil((vmax - 1e-9) / round_step) * round_step
+        if clamp_zero or any(k in p_low for k in ("par", "fluo", "oxy")):
+            vmin = max(0.0, vmin)
+        if "transmission" in p_low or "cstar" in p_low:
+            vmax = min(100.0, vmax)
+
+    if vmax <= vmin:
+        vmax = vmin + max(major_step, 1e-6)
+    return round(vmin, 6), round(vmax, 6), major_step
+
+
 def _render_section_panel(
     fig: plt.Figure,
     ax: plt.Axes,
@@ -416,6 +446,7 @@ def _render_section_panel(
     bm_val: list[float],
     lbl_cfg: dict[str, Any],
     x_label: str,
+    x_axis_type: str,
     max_plot_depth: float,
     bottom_y: np.ndarray,
     station_meta: pd.DataFrame,
@@ -427,6 +458,8 @@ def _render_section_panel(
     """Render one oceanographic section panel onto ax."""
     odv_cmap = LinearSegmentedColormap.from_list("odv_section", list(reversed(ODV_COLOURS)), N=256)
     odv_cmap.set_bad(color=(1.0, 1.0, 1.0, 0.0))
+    odv_cmap.set_under(odv_cmap(0.0))
+    odv_cmap.set_over(odv_cmap(1.0))
 
     vmin, vmax = float(bm_val[1]), float(bm_val[0])
     if vmax <= vmin:
@@ -446,21 +479,8 @@ def _render_section_panel(
         zorder=1,
     )
 
-    # Minor and major contours
-    minor_levels = _make_contour_levels(vmin, vmax, float(bm_val[3]))
+    # Major contours only at clean intervals (thin solid black lines, sparse labels)
     major_levels = _make_contour_levels(vmin, vmax, float(bm_val[2]))
-
-    if len(minor_levels) > 0:
-        ax.contour(
-            xgrid,
-            ygrid,
-            grid_vals,
-            levels=minor_levels,
-            colors="#262626",
-            alpha=0.28,
-            linewidths=0.35,
-            zorder=2,
-        )
 
     if len(major_levels) > 0:
         cs_maj = ax.contour(
@@ -469,45 +489,84 @@ def _render_section_panel(
             grid_vals,
             levels=major_levels,
             colors="#111111",
-            alpha=0.55,
-            linewidths=0.65,
+            alpha=0.85,
+            linewidths=0.55,
             zorder=3,
         )
-        # Label every 2nd major contour when dense, avoiding edges and surface station arrows
-        label_levels = major_levels[::2] if len(major_levels) > 8 else major_levels
-        x_span = float(xgrid[-1] - xgrid[0]) if len(xgrid) > 1 else 1.0
-        x_lo_lbl = float(xgrid[0]) + 0.05 * x_span
-        x_hi_lbl = float(xgrid[-1]) - 0.05 * x_span
-        z_for_lbl = np.where((yy >= 12.0) & (xx >= x_lo_lbl) & (xx <= x_hi_lbl), grid_vals, np.nan)
-        cs_lbl = ax.contour(
-            xgrid,
-            ygrid,
-            z_for_lbl,
-            levels=label_levels,
-            colors="none",
-            linewidths=0.0,
-            zorder=3,
-        )
-        lbl_texts = ax.clabel(
-            cs_lbl,
-            inline=True,
-            inline_spacing=5,
-            fontsize=8.0 if is_combined else 9.0,
-            fmt="%g",
-        )
-        halo_c = [pe.withStroke(linewidth=2.0, foreground="white")]
-        for txt in lbl_texts:
-            txt.set_color("#111111")
-            txt.set_path_effects(halo_c)
-            txt.set_zorder(3.5)
-        _ = cs_maj
+        # Place 1 clean label per target contour comfortably inside open water
+        if "temp" in p_name.lower():
+            label_levels = [lv for lv in major_levels if abs((lv / 5.0) - round(lv / 5.0)) < 1e-6]
+            if not label_levels:
+                label_levels = list(major_levels[::2] if len(major_levels) > 8 else major_levels)
+        elif "sigma" in p_name.lower() or "dens" in p_name.lower():
+            label_levels = [lv for lv in major_levels if abs(lv - round(lv)) < 1e-6]
+            if not label_levels:
+                label_levels = list(major_levels[::2] if len(major_levels) > 8 else major_levels)
+        else:
+            label_levels = list(major_levels[::2] if len(major_levels) > 10 else major_levels)
 
-    # Seabed polygon (grey fill, crisp top edge)
+        x_span = float(xgrid[-1] - xgrid[0]) if len(xgrid) > 1 else 1.0
+        x_lo_lbl = float(xgrid[0]) + 0.10 * x_span
+        x_hi_lbl = float(xgrid[-1]) - 0.10 * x_span
+        y_top_clear = max(18.0, 0.04 * max_plot_depth)
+        y_bot_clear = 0.04 * max_plot_depth
+        halo_c = [pe.withStroke(linewidth=2.4, foreground="white")]
+        placed_pts: list[tuple[float, float]] = []
+
+        for lv_idx, (lv, segs) in enumerate(zip(cs_maj.levels, cs_maj.allsegs)):
+            if not any(abs(float(lv) - float(t_lv)) < 1e-6 for t_lv in label_levels):
+                continue
+            best_pt: tuple[float, float] | None = None
+            best_score = -1.0
+            for seg in segs:
+                if len(seg) < 2:
+                    continue
+                xs_s = seg[:, 0]
+                ys_s = seg[:, 1]
+                b_at_x = np.interp(xs_s, xgrid, bottom_y)
+                valid_mask = (
+                    (xs_s >= x_lo_lbl)
+                    & (xs_s <= x_hi_lbl)
+                    & (ys_s >= y_top_clear)
+                    & (ys_s <= np.minimum(max_plot_depth - y_bot_clear, b_at_x - y_bot_clear))
+                )
+                valid_idx = np.where(valid_mask)[0]
+                if len(valid_idx) == 0:
+                    continue
+                # Stagger fractional position along valid segment to avoid vertical label stacking
+                frac = 0.35 + 0.30 * ((lv_idx % 3) / 2.0)
+                pick_pos = valid_idx[min(len(valid_idx) - 1, int(frac * len(valid_idx)))]
+                px, py = float(xs_s[pick_pos]), float(ys_s[pick_pos])
+                # Prefer longer segments and points well separated from already-placed labels
+                min_dist = min(
+                    (math.hypot((px - ox) / max(x_span, 1e-6), (py - oy) / max(max_plot_depth, 1e-6)) for ox, oy in placed_pts),
+                    default=1.0,
+                )
+                score = min(min_dist, 0.25) * 100.0 + len(valid_idx) * 0.01
+                if score > best_score:
+                    best_score = score
+                    best_pt = (px, py)
+            if best_pt is not None:
+                placed_pts.append(best_pt)
+                ax.text(
+                    best_pt[0],
+                    best_pt[1],
+                    f"{float(lv):g}",
+                    ha="center",
+                    va="center",
+                    fontsize=7.8 if is_combined else 8.8,
+                    fontweight="semibold",
+                    color="#111111",
+                    path_effects=halo_c,
+                    zorder=3.5,
+                )
+
+    # Seabed polygon (deep charcoal #3a3a3a)
     ax.fill_between(
         xgrid,
         np.minimum(bottom_y, max_plot_depth),
         max_plot_depth,
-        facecolor="#7f7f7f",
+        facecolor="#3a3a3a",
         edgecolor="none",
         zorder=4,
     )
@@ -532,9 +591,16 @@ def _render_section_panel(
 
     # Top margin station labels with vertical leader lines
     top_margin_y = -0.13 * max_plot_depth
-    for _, st_row in station_meta.iterrows():
+    if "Station" in station_meta.columns and "Cast" in station_meta.columns:
+        unified_labels = format_station_labels(station_meta["Station"].tolist(), station_meta["Cast"].tolist())
+    elif "Station_Cast" in station_meta.columns:
+        unified_labels = format_station_labels(station_meta["Station_Cast"].tolist())
+    else:
+        unified_labels = [str(r.get("Label") or "") for _, r in station_meta.iterrows()]
+
+    for idx_st, (_, st_row) in enumerate(station_meta.iterrows()):
         xv = float(st_row["X_Coord"])
-        lbl = str(st_row.get("Label") or st_row.get("Station_Cast") or "")
+        lbl = unified_labels[idx_st]
         ax.plot([xv, xv], [0.0, top_margin_y * 0.35], color="#555555", linewidth=0.6, zorder=6)
         ax.text(
             xv,
@@ -580,12 +646,24 @@ def _render_section_panel(
             zorder=7,
         )
 
-    # Axes formatting (journal style matching plot_station_map)
+    # Axes formatting (ODV 4-sided frame + subtle reference gridlines)
     ax.set_xlim(float(xgrid[0]), float(xgrid[-1]))
     ax.set_ylim(max_plot_depth, top_margin_y)
     ax.set_yticks(plot_opts["depth_breaks"])
+    x_span_deg = float(xgrid[-1] - xgrid[0]) if len(xgrid) > 1 else 0.0
     if plot_opts["x_decimals"] is not None:
+        if x_axis_type == "lon" and 0.8 <= x_span_deg <= 4.5:
+            ax.xaxis.set_major_locator(MultipleLocator(0.5))
         ax.xaxis.set_major_formatter(FormatStrFormatter(f"%.{plot_opts['x_decimals']}f"))
+    elif x_axis_type == "lon":
+        if 0.8 <= x_span_deg <= 4.5:
+            ax.xaxis.set_major_locator(MultipleLocator(0.5))
+        else:
+            ax.xaxis.set_major_locator(MaxNLocator(nbins=6))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: format_degree_tick(x, "x")))
+    elif x_axis_type == "lat":
+        ax.xaxis.set_major_locator(MaxNLocator(nbins=6))
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: format_degree_tick(x, "y")))
     else:
         ax.xaxis.set_major_locator(MaxNLocator(nbins=6))
 
@@ -594,15 +672,16 @@ def _render_section_panel(
     ax.set_title(lbl_cfg["title"], fontweight="bold", fontsize=11.5 if is_combined else 12.5, pad=8)
 
     ax.tick_params(axis="both", which="major", direction="out", length=4, width=0.8, labelsize=9.0 if is_combined else 9.5, color="#1a1a1a")
-    ax.spines["top"].set_visible(False)
-    ax.spines["right"].set_visible(False)
-    for sp_name in ("bottom", "left"):
-        ax.spines[sp_name].set_linewidth(0.9)
+    for sp_name in ("top", "bottom", "left", "right"):
+        ax.spines[sp_name].set_visible(True)
+        ax.spines[sp_name].set_linewidth(SPINE_LW)
         ax.spines[sp_name].set_color("#1a1a1a")
+    ax.grid(True, which="major", linestyle=":", linewidth=0.5, color="#334155", alpha=0.22, zorder=2.5)
 
     cb = fig.colorbar(
         mesh,
         ax=ax,
+        extend="both",
         fraction=0.028 if is_combined else 0.024,
         pad=0.015 if is_combined else 0.02,
         shrink=0.80 if is_combined else 0.92,
@@ -627,6 +706,11 @@ def run_plot_section(config_path: str | Path) -> None:
         else (cfg["cpme_threshold"] if cfg.get("cpme_threshold") is not None else 0.35)
     )
     bathy_tif = cfg.get("bathy_tif") or cfg.get("gebco_tif")
+    if not bathy_tif or not Path(str(bathy_tif)).is_file():
+        for cand_bathy in [out_dir / "bathy.tif", *sorted(out_dir.glob("bathymetry_*.tif"))]:
+            if cand_bathy.is_file():
+                bathy_tif = str(cand_bathy)
+                break
     bathy_spar = float(cfg["bathy_spar"]) if cfg.get("bathy_spar") is not None else 0.5
     show_par_1percent = bool(cfg.get("show_par_1percent", True))
     raw_title = str(cfg.get("plot_title") or "").strip()
@@ -734,7 +818,8 @@ def run_plot_section(config_path: str | Path) -> None:
             int_mat = np.where(int_mat < 0.0, 0.0, int_mat)
 
         custom_bm = cfg.get("custom_bm") or {}
-        if isinstance(custom_bm, dict) and p_name in custom_bm and custom_bm[p_name] is not None:
+        is_custom_bm = isinstance(custom_bm, dict) and p_name in custom_bm and custom_bm[p_name] is not None
+        if is_custom_bm:
             bm_val = [float(v) for v in custom_bm[p_name]]
         else:
             bm_val = [float(v) for v in param_ranges[p_name]["recommended_bm"]]
@@ -743,6 +828,11 @@ def run_plot_section(config_path: str | Path) -> None:
             bm_val[0] = min(bm_val[0], 100.0)
         if lbl_cfg["clamp_zero"] or any(k in p_name.lower() for k in ("par", "fluo", "oxy")):
             bm_val[1] = max(bm_val[1], 0.0)
+
+        vmin_odv, vmax_odv, step_odv = _resolve_odv_limits_and_step(
+            p_name, bm_val, bool(lbl_cfg["clamp_zero"]), is_custom_bm
+        )
+        bm_val = [vmax_odv, vmin_odv, step_odv, bm_val[3] if len(bm_val) > 3 else step_odv / 5.0]
 
         # Transpose (nx, ny) -> (ny, nx) for Depth-vs-X plotting
         int_t = np.clip(int_mat.T, bm_val[1], bm_val[0])
@@ -785,11 +875,20 @@ def run_plot_section(config_path: str | Path) -> None:
         if envelope_y is not None:
             env_mat = np.broadcast_to(envelope_y[None, :], (ny, nx))
             grid_vals[yy_mat > (env_mat + 1.0)] = np.nan
+        else:
+            # Propagate deepest valid water value downward beneath the seabed polygon so
+            # pcolormesh(shading="gouraud") has finite quad corners along steep slopes.
+            for col_j in range(nx):
+                fin = np.where(np.isfinite(grid_vals[:, col_j]))[0]
+                if len(fin) > 0:
+                    last_r = int(fin[-1])
+                    if last_r + 1 < ny:
+                        grid_vals[last_r + 1 :, col_j] = grid_vals[last_r, col_j]
 
         grid_vals = np.clip(grid_vals, bm_val[1], bm_val[0])
 
         # Render individual section figure
-        fig, ax = plt.subplots(figsize=(11.0, 5.5), dpi=300)
+        fig, ax = plt.subplots(figsize=(11.0, 5.5), dpi=FIGURE_DPI)
         _render_section_panel(
             fig=fig,
             ax=ax,
@@ -800,6 +899,7 @@ def run_plot_section(config_path: str | Path) -> None:
             bm_val=bm_val,
             lbl_cfg=lbl_cfg,
             x_label=x_label,
+            x_axis_type=x_axis_type,
             max_plot_depth=max_plot_depth,
             bottom_y=bottom_y,
             station_meta=station_meta,
@@ -810,7 +910,7 @@ def run_plot_section(config_path: str | Path) -> None:
         )
         fig.tight_layout()
         single_file = out_dir / f"section_{p_name}.png"
-        fig.savefig(single_file, dpi=300, bbox_inches="tight", pad_inches=0.1, facecolor="white")
+        fig.savefig(single_file, dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=0.1, facecolor="white")
         plt.close(fig)
         print(f"[Plot] 已輸出單張斷面圖: {single_file}", flush=True)
 
@@ -827,7 +927,7 @@ def run_plot_section(config_path: str | Path) -> None:
             nrow_grid,
             ncol_grid,
             figsize=(8.2 * ncol_grid, 5.0 * nrow_grid),
-            dpi=300,
+            dpi=FIGURE_DPI,
             squeeze=False,
         )
         axes_flat = axes.ravel()
@@ -842,6 +942,7 @@ def run_plot_section(config_path: str | Path) -> None:
                 bm_val=bm_val,
                 lbl_cfg=lbl_cfg,
                 x_label=x_label,
+                x_axis_type=x_axis_type,
                 max_plot_depth=max_plot_depth,
                 bottom_y=bottom_y,
                 station_meta=station_meta,
@@ -860,7 +961,7 @@ def run_plot_section(config_path: str | Path) -> None:
             fig_c.tight_layout(w_pad=2.8, h_pad=2.0)
 
         combined_file = out_dir / "section_ALL_combined.png"
-        fig_c.savefig(combined_file, dpi=300, bbox_inches="tight", pad_inches=0.12, facecolor="white")
+        fig_c.savefig(combined_file, dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=0.12, facecolor="white")
         plt.close(fig_c)
         print(f"[Plot] 已輸出合併斷面大圖: {combined_file}", flush=True)
 
