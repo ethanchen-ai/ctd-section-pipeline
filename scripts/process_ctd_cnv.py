@@ -80,7 +80,13 @@ def cast_id_aliases(cast_id: str) -> list[str]:
         aliases.append(f"{stn}d{cst}")
         if stn.isdigit():
             stn_unpad = str(int(stn))
-            aliases.extend([f"{stn_unpad}-{cst}", f"{stn_unpad}d{cst}"])
+            stn_pad = f"{int(stn):02d}"
+            aliases.extend([
+                f"{stn_unpad}-{cst}",
+                f"{stn_unpad}d{cst}",
+                f"{stn_pad}-{cst}",
+                f"{stn_pad}d{cst}",
+            ])
     seen: list[str] = []
     for a in aliases:
         low = a.lower()
@@ -229,7 +235,7 @@ def parse_xmlcon_sensors(xmlcon_path: str | Path, *, raw_only: bool = False) -> 
             add_s("sigmaTheta", "sigma-theta", "Density [sigma-theta, kg/m^3]", 15, 53)
     if "<OxygenSensor" in txt:
         if raw_only:
-            add_s("oxygenVoltage", "sbeox0V", "Oxygen Voltage, SBE 43 [V]", 56, 23)
+            add_s("oxygenVoltage", "sbeox0V", "Oxygen raw, SBE 43 [V]", 57, 63)
         else:
             ox_extra = '<WindowSize value="2.000000" /><ApplyHysteresisCorrection value="1" /><ApplyTauCorrection value="1" />'
             add_s("oxygen", "sbeox0Mg/L", "Oxygen, SBE 43 [mg/l]", 55, 37, ox_extra)
@@ -283,7 +289,7 @@ def generate_datcnv_psa(
         '  <Version value="7.26.8" />',
         '  <ServerName value="Data Conversion" />',
         f'  <InstrumentPath value="{Path(xmlcon_path)}" />',
-        '  <InstrumentMatch value="1" />',
+        '  <InstrumentMatch value="0" />',
         f'  <InputDir value="{Path(in_dir)}" />',
         '  <InputFileArray size="0" GrowBy="-1" />',
         f'  <OutputDir value="{Path(out_dir)}" />',
@@ -339,7 +345,7 @@ def generate_alignctd_psa(
         elif s["oce_name"] == "conductivity":
             align_items.append((s, 0.0, "Conductivity"))
         elif s["oce_name"] == "oxygenVoltage":
-            align_items.append((s, 2.0, "Oxygen Voltage, SBE 43"))
+            align_items.append((s, 2.0, "Oxygen raw, SBE 43"))
 
     calc_items = [it[0] for it in align_items]
     val_lines = [f'  <ValArray size="{len(align_items)}" >']
@@ -393,7 +399,7 @@ def generate_derive_psa(
         '  <Version value="7.26.8" />',
         '  <ServerName value="Derive" />',
         f'  <InstrumentPath value="{Path(xmlcon_path)}" />',
-        '  <InstrumentMatch value="1" />',
+        '  <InstrumentMatch value="0" />',
         f'  <InputDir value="{Path(in_dir)}" />',
         '  <InputFileArray size="0" GrowBy="-1" />',
         f'  <OutputDir value="{Path(out_dir)}" />',

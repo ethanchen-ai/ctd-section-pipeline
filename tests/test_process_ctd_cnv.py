@@ -188,7 +188,10 @@ class TestProcessCtdCnvPython(unittest.TestCase):
         self.assertIn("Pressure, Digiquartz", psa_dc_raw)
         self.assertIn("Temperature [ITS-90", psa_dc_raw)
         self.assertIn("Conductivity [S/m]", psa_dc_raw)
-        self.assertIn("Oxygen Voltage, SBE 43 [V]", psa_dc_raw)
+        self.assertIn('CalcID="57"', psa_dc_raw)
+        self.assertIn('UnitID="63"', psa_dc_raw)
+        self.assertIn("Oxygen raw, SBE 43 [V]", psa_dc_raw)
+        self.assertIn('<InstrumentMatch value="0" />', psa_dc_raw)
         self.assertNotIn("Salinity, Practical", psa_dc_raw)
         self.assertNotIn("sigma-theta", psa_dc_raw)
         self.assertNotIn("Depth [salt water", psa_dc_raw)
@@ -210,7 +213,9 @@ class TestProcessCtdCnvPython(unittest.TestCase):
         psa_align_o2 = process_ctd_cnv.generate_alignctd_psa(
             xml_with_o2, self.out_dir / "al_o2.psa", self.out_dir, self.out_dir
         ).read_text(encoding="utf-8")
-        self.assertIn("Oxygen Voltage, SBE 43", psa_align_o2)
+        self.assertIn('CalcID="57"', psa_align_o2)
+        self.assertIn('UnitID="63"', psa_align_o2)
+        self.assertIn("Oxygen raw, SBE 43", psa_align_o2)
         self.assertIn('value="2.000000"', psa_align_o2)
 
         psa_drv_no_o2 = process_ctd_cnv.generate_derive_psa(
@@ -218,6 +223,42 @@ class TestProcessCtdCnvPython(unittest.TestCase):
         ).read_text(encoding="utf-8")
         self.assertNotIn("Oxygen, SBE 43", psa_drv_no_o2)
         self.assertIn('<Latitude value="23.450000" />', psa_drv_no_o2)
+        self.assertIn('<InstrumentMatch value="0" />', psa_drv_no_o2)
+
+    def test_zero_padded_cast_id_aliases_and_file_matching(self):
+        aliases_unpadded = process_ctd_cnv.cast_id_aliases("1-1")
+        for expected in ("1-1", "1d1", "01-1", "01d1"):
+            self.assertIn(expected, aliases_unpadded)
+
+        aliases_padded = process_ctd_cnv.cast_id_aliases("01-1")
+        for expected in ("01-1", "01d1", "1-1", "1d1"):
+            self.assertIn(expected, aliases_padded)
+
+        ctd_dir = self.out_dir / "ctd_pad"
+        cast_dir = ctd_dir / "01D1"
+        cast_dir.mkdir(parents=True, exist_ok=True)
+        hex_f = cast_dir / "01d1.hex"
+        xml_f = cast_dir / "01D1.XMLCON"
+        hex_f.write_text("* Sea-Bird\n", encoding="utf-8")
+        xml_f.write_text("<SBE_InstrumentConfiguration><SensorArray /></SBE_InstrumentConfiguration>\n", encoding="utf-8")
+
+        captured: dict[str, Path] = {}
+        fake_cnv = self.out_dir / "out_pad" / "cnv" / "1-1_C_F_A_T_L_D_B.cnv"
+        fake_cnv.parent.mkdir(parents=True, exist_ok=True)
+        fake_cnv.write_text("*END*\n", encoding="utf-8")
+
+        def fake_chain(cast_id, hex_path, xmlcon_path, cnv_out_dir, **_kwargs):
+            captured["hex"] = Path(hex_path)
+            captured["xmlcon"] = Path(xmlcon_path)
+            return fake_cnv
+
+        with patch.object(process_ctd_cnv, "run_standard_sbe_chain", side_effect=fake_chain):
+            out = process_ctd_cnv.resolve_or_convert_cnv(
+                "1-1", ctd_dir, self.out_dir / "out_pad", sbe_processing_mode="standard_sbe"
+            )
+        self.assertEqual(out, fake_cnv)
+        self.assertEqual(captured["hex"].name, "01d1.hex")
+        self.assertEqual(captured["xmlcon"].name, "01D1.XMLCON")
 
     def test_sbe_subprocess_win32_dialog_capture_and_timeout(self):
         class FakeProc:
