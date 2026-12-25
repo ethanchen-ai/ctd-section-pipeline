@@ -21,6 +21,8 @@
   "x_axis_type": "lon",
   "max_depth": 150,
   "force_hex": false,
+  "sbe_processing_mode": "standard_sbe",
+  "sbe_psa_dir": "<選填: 自訂 Sea-Bird .psa 設定檔目錄，未填則使用內建 templates/psa/>",
   "grid_nx": 300,
   "grid_ny": 300,
   "cpme_limit": 0.35,

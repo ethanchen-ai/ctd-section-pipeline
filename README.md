@@ -2,17 +2,20 @@
 
 **English** | [繁體中文](./README.zh-TW.md)
 
-An agent skill and multi-runtime CLI pipeline to convert raw Sea-Bird CTD casts (`.hex`/`.XMLCON` or `.cnv`) with technician CR Table Word metadata (`.doc`/`.docx`) into 1 m depth-binned profiles, run Julia `DIVAnd` 2D variational interpolation, and plot publication-quality ODV-style ocean section maps.
+An agent skill and multi-runtime CLI pipeline (Python data processing + Julia `DIVAnd` 2D variational interpolation + R publication-quality ODV-style plotting) to convert raw Sea-Bird CTD casts (`.hex`/`.XMLCON` or `.cnv`) with technician CR Table Word metadata (`.doc`/`.docx`) into 1 m depth-binned profiles and ocean section maps.
 
 ## Installation
 
 Requires Python 3.8+, R 4.2.0+, and Julia 1.9+, or Docker via [`compose.yml`](./compose.yml). `.docx` CR Tables parse natively across Windows, macOS, Linux, and Docker without Word COM; only legacy `.doc` files require Windows, desktop Microsoft Word, and `pywin32` (`pip install pywin32`).
 
-For raw `.hex` conversion (`.cnv` files do not need this), install Windows **Sea-Bird SBE Data Processing** (`DatCnvW.exe`) from the [official download page](https://www.seabird.com/software#software-listing) and verify with:
+For raw `.hex` conversion (`.cnv` files do not need this), install Windows **Sea-Bird SBE Data Processing** from the [official download page](https://www.seabird.com/software#software-listing) and verify with:
 
 ```bash
 python scripts/ensure_seabird_cli.py --check
 ```
+
+- `sbe_processing_mode: "standard_sbe"` (default, per Sea-Bird SBE Data Processing 7.26.8 Manual & NTU ODB SBE 9plus + SBE 43 SOP): runs the 7-step CLI chain (`DatCnvW` -> `FilterW` -> `AlignCTDW` -> `CellTMW` -> `LoopEditW` -> `DeriveW` -> `BinAvgW`) using built-in `templates/psa/` or custom `sbe_psa_dir`.
+- `sbe_processing_mode: "datcnv_only"`: legacy/quick-look single-step `DatCnvW.exe` conversion (used by pre-averaged datasets such as `examples/odb_ctd15moa/job_config.json`).
 
 ### As an Agent Skill
 

@@ -44,10 +44,10 @@ ctd-section-pipeline/
     ├── run_pipeline.py      # [一鍵調度] 主入口 CLI，依序自動執行全流程
     ├── parse_cr_table.py    # Word 檔手抄 CR 表解析 (.docx 跨平台原生)
     ├── fill_bottle_list.py  # 採樣瓶紀錄表自動填寫與 bottle_points.csv 匯出
-    ├── download_bathymetry.R# GEBCO 地形下載與測站航線圖繪製
-    ├── ensure_seabird_cli.py# Sea-Bird CLI 探測與離線解壓
-    ├── process_ctd_cnv.R    # SBE 轉檔、下放濾除與 1m 網格化
-    ├── ensure_julia_divand.R# Julia 與 DIVAnd.jl 套件自檢
+    ├── download_bathymetry.py# ETOPO/GEBCO 地形下載與測站航線圖繪製
+    ├── ensure_seabird_cli.py # Sea-Bird CLI 探測與離線解壓
+    ├── process_ctd_cnv.py    # SBE 轉檔、下放濾除與 1m 網格化
+    ├── ensure_julia_divand.py# Julia 與 DIVAnd.jl 套件自檢
     ├── run_divand_section.jl# Julia 二維變分插值 (支援各參數專屬長度設定)
     ├── plot_ctd_section.R   # ODV 斷面圖出圖 (含測站觀測軌跡虛線)
     └── plot_ts_diagram.R    # T-S 與等密度面辣度 (π) 雙面板圖 (含多水團上游包絡線)
@@ -70,10 +70,12 @@ ctd-section-pipeline/
 ## 安裝與前置需求
 
 - **執行環境**：需 Python 3.8+、R 4.2.0+、Julia 1.9+，或透過 [`compose.yml`](./compose.yml) 使用 Docker。`.docx` CR Table 支援 Windows / macOS / Linux / Docker 跨平台原生解析；僅舊版 `.doc` 需 Windows Microsoft Word 與 `pywin32`。
-- **Sea-Bird `.hex` 轉檔工具（`.cnv` 檔免安裝）**：若輸入為原始 `.hex` 檔，需於 Windows 安裝 **Sea-Bird SBE Data Processing**（`DatCnvW.exe`，[官方下載頁面](https://www.seabird.com/software#software-listing)），並可執行以下指令快速檢查：
+- **Sea-Bird `.hex` 轉檔工具（`.cnv` 檔免安裝）**：若輸入為原始 `.hex` 檔，需於 Windows 安裝 **Sea-Bird SBE Data Processing**（[官方下載頁面](https://www.seabird.com/software#software-listing)），並可執行以下指令檢查 7 步驟 CLI 模組狀態：
   ```bash
   python scripts/ensure_seabird_cli.py --check
   ```
+  - `sbe_processing_mode: "standard_sbe"`（預設，依 Sea-Bird 7.26.8 手冊與臺大海洋中心 ODB SBE 9plus + SBE 43 SOP）：依序執行 7 步驟 CLI 鏈（`DatCnvW` → `FilterW` → `AlignCTDW` → `CellTMW` → `LoopEditW` → `DeriveW` → `BinAvgW`），預設使用內建 `templates/psa/`（或以 `sbe_psa_dir` 指定自訂 `.psa` 目錄）。
+  - `sbe_processing_mode: "datcnv_only"`：保留舊版／快速檢視單步 `DatCnvW.exe` 轉檔（預先平均之氣候態資料如 `examples/odb_ctd15moa/job_config.json` 明確設為此模式）。
 
 ---
 

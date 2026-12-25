@@ -476,6 +476,20 @@ def compute_config_hash(cfg: dict) -> str:
             for p in raw_candidates
         )
         payload["_ctd_files"] = files
+    sbe_psa_dir = cfg.get("sbe_psa_dir")
+    if sbe_psa_dir and not str(sbe_psa_dir).startswith("<"):
+        psa_root = Path(sbe_psa_dir)
+        if not psa_root.is_absolute():
+            for base in search_bases:
+                if (base / psa_root).exists():
+                    psa_root = base / psa_root
+                    break
+        if psa_root.is_dir():
+            payload["_sbe_psa_files"] = sorted(
+                f"{p.name}:{_file_sha256(p)}"
+                for p in psa_root.glob("*.psa")
+                if p.is_file()
+            )
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(raw).hexdigest()[:16]
 
@@ -1011,8 +1025,8 @@ def main():
 
     # Step 0.5: 地形下載與航線檢核圖
     if "bathy" in selected_stages:
-        bathy_r = script_dir / "download_bathymetry.R"
-        cmd = [rscript_bin, str(bathy_r), "--config", str(resolved_cfg_file)]
+        bathy_py = script_dir / "download_bathymetry.py"
+        cmd = [sys.executable, str(bathy_py), "--config", str(resolved_cfg_file)]
         if args.force_bathy:
             cmd.append("--force")
         execute_stage("bathy", cmd, "Step 0.5: 海床地形下載與測站航線圖繪製", "bathy.log")
@@ -1026,11 +1040,14 @@ def main():
 
     # Step 1: CTD 轉檔與 1m 網格化
     if "cnv" in selected_stages:
-        cnv_r = script_dir / "process_ctd_cnv.R"
+        sbe_mode = str(cfg.get("sbe_processing_mode") or "standard_sbe").strip().lower()
+        if sbe_mode not in {"standard_sbe", "datcnv_only"}:
+            raise ValueError(f"不支援的 sbe_processing_mode: {sbe_mode!r}（僅支援 standard_sbe 或 datcnv_only）")
+        cnv_py = script_dir / "process_ctd_cnv.py"
         execute_stage(
             "cnv",
-            [rscript_bin, str(cnv_r), "--config", str(resolved_cfg_file)],
-            "Step 1: CTD 轉檔、下放濾除與 1m 網格標準化",
+            [sys.executable, str(cnv_py), "--config", str(resolved_cfg_file)],
+            f"Step 1: CTD 轉檔 ({sbe_mode})、下放濾除與 1m 網格標準化",
             "cnv.log",
         )
 
@@ -1038,10 +1055,10 @@ def main():
     if "divand" in selected_stages:
         divand_skipped = can_skip_stage("divand") is not None
         if not divand_skipped:
-            ensure_jl = script_dir / "ensure_julia_divand.R"
+            ensure_jl = script_dir / "ensure_julia_divand.py"
             execute_stage(
                 "divand_env",
-                [rscript_bin, str(ensure_jl)],
+                [sys.executable, str(ensure_jl)],
                 "Step 2.1: 檢核 Julia 與 DIVAnd 環境",
                 "divand_env.log",
                 verify=False,

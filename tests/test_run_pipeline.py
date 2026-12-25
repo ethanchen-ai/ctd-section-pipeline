@@ -178,10 +178,10 @@ class TestRunPipelineP1(unittest.TestCase):
         def fake_run(cmd, **kwargs):
             script_name = Path(cmd[1]).name
             called_scripts.append(script_name)
-            if script_name == "download_bathymetry.R":
+            if script_name == "download_bathymetry.py":
                 (out_dir / "station_map.png").write_bytes(b"png")
                 (out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
-            elif script_name == "process_ctd_cnv.R":
+            elif script_name == "process_ctd_cnv.py":
                 (out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
                 (out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
                 (out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
@@ -215,7 +215,7 @@ class TestRunPipelineP1(unittest.TestCase):
         self.assertTrue((self.out_dir / "resolved_config.json").exists())
         self.assertTrue((self.out_dir / "pipeline_state.json").exists())
         self.assertFalse((self.out_dir / "diva_int_stale.csv").exists())
-        self.assertEqual(called, ["ensure_julia_divand.R", "run_divand_section.jl", "plot_ctd_section.R"])
+        self.assertEqual(called, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.R"])
 
         payload = json.loads(buf.getvalue().strip())
         self.assertEqual(payload["status"], "ok")
@@ -251,7 +251,7 @@ class TestRunPipelineP1(unittest.TestCase):
         ):
             run_pipeline.main()
 
-        self.assertEqual(called_third, ["ensure_julia_divand.R", "run_divand_section.jl", "plot_ctd_section.R"])
+        self.assertEqual(called_third, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.R"])
 
 
     def test_resume_preserves_bathy_tif_and_upstream_rerun_invalidates_downstream(self):
@@ -263,14 +263,14 @@ class TestRunPipelineP1(unittest.TestCase):
 
         def fake_run(cmd, **kwargs):
             script_name = Path(cmd[1]).name
-            if script_name == "download_bathymetry.R":
+            if script_name == "download_bathymetry.py":
                 cfg_arg = Path(cmd[cmd.index("--config") + 1])
                 rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
                 rcfg["bathy_tif"] = str(bathy_file)
                 cfg_arg.write_text(json.dumps(rcfg), encoding="utf-8")
                 (self.out_dir / "station_map.png").write_bytes(b"png")
                 (self.out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
-            elif script_name == "process_ctd_cnv.R":
+            elif script_name == "process_ctd_cnv.py":
                 cfg_arg = Path(cmd[cmd.index("--config") + 1])
                 rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
                 observed_bathy_in_cnv.append(rcfg.get("bathy_tif"))
@@ -362,14 +362,14 @@ class TestRunPipelineP1(unittest.TestCase):
         def fake_run(cmd, **kwargs):
             script_name = Path(cmd[1]).name
             called.append(script_name)
-            if script_name == "download_bathymetry.R":
+            if script_name == "download_bathymetry.py":
                 cfg_arg = Path(cmd[cmd.index("--config") + 1])
                 rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
                 rcfg["bathy_tif"] = str(bathy_file)
                 cfg_arg.write_text(json.dumps(rcfg), encoding="utf-8")
                 (self.out_dir / "station_map.png").write_bytes(b"png")
                 (self.out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
-            elif script_name == "process_ctd_cnv.R":
+            elif script_name == "process_ctd_cnv.py":
                 (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
                 (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
                 (self.out_dir / "param_ranges.json").write_text(json.dumps({"temperature": {"min": 10, "max": 30}}), encoding="utf-8")
@@ -418,7 +418,7 @@ class TestRunPipelineP1(unittest.TestCase):
             redirect_stdout(buf3),
         ):
             run_pipeline.main()
-        self.assertEqual(called, ["ensure_julia_divand.R", "run_divand_section.jl", "plot_ctd_section.R"])
+        self.assertEqual(called, ["ensure_julia_divand.py", "run_divand_section.jl", "plot_ctd_section.R"])
 
         # 4. compute_config_hash must detect plot options and nested cast files
         base_cfg = {"ctd_dir": str(self.data_dir), "selected_params": ["temperature"]}
@@ -539,14 +539,14 @@ class TestRunPipelineP1(unittest.TestCase):
 
         def fake_run(cmd, **kwargs):
             script_name = Path(cmd[1]).name
-            if script_name == "download_bathymetry.R":
+            if script_name == "download_bathymetry.py":
                 cfg_arg = Path(cmd[cmd.index("--config") + 1])
                 rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
                 rcfg["bathy_tif"] = str(accepted_tif)
                 cfg_arg.write_text(json.dumps(rcfg), encoding="utf-8")
                 (self.out_dir / "station_map.png").write_bytes(b"png")
                 (self.out_dir / "station_check.csv").write_text("station,lon,lat\n1,121.5,25.0\n", encoding="utf-8")
-            elif script_name == "process_ctd_cnv.R":
+            elif script_name == "process_ctd_cnv.py":
                 cfg_arg = Path(cmd[cmd.index("--config") + 1])
                 rcfg = json.loads(cfg_arg.read_text(encoding="utf-8"))
                 seen_cnv_bathy.append(rcfg.get("bathy_tif"))
@@ -655,7 +655,7 @@ class TestRunPipelineP1(unittest.TestCase):
         # Re-running upstream cnv marks divand stale: obsolete diva_diagnostics.json must NOT leak into top-level summary
         def fake_cnv_only(cmd, **kwargs):
             script_name = Path(cmd[1]).name
-            if script_name == "process_ctd_cnv.R":
+            if script_name == "process_ctd_cnv.py":
                 (self.out_dir / "station_summary.csv").write_text("station,depth\n1,100\n", encoding="utf-8")
                 (self.out_dir / "ctd_1m_profiles.csv").write_text("station,depth,temperature\n1,1,25.0\n", encoding="utf-8")
                 (self.out_dir / "param_ranges.json").write_text(
@@ -951,5 +951,74 @@ class TestRunPipelineP1(unittest.TestCase):
         self.assertEqual(payload["steps"][0]["step"], "cr_parse")
         rcfg = json.loads((self.out_dir / "resolved_config.json").read_text(encoding="utf-8"))
         self.assertEqual(Path(rcfg["cr_table_csv"]), self.out_dir / "cr_metadata.csv")
+
+    def test_ensure_seabird_cli_reports_7_modules_and_datcnv_only_compat(self):
+        import subprocess
+
+        ensure_py = Path(__file__).resolve().parent.parent / "scripts" / "ensure_seabird_cli.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            sbe_dir = Path(tmp) / "sbe_bin"
+            sbe_dir.mkdir(parents=True, exist_ok=True)
+            (sbe_dir / "DatCnvW.exe").write_bytes(b"stub")
+
+            res_partial = subprocess.run(
+                [sys.executable, str(ensure_py), "--check", "--sbe-cli-dir", str(sbe_dir)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            data_partial = json.loads(res_partial.stdout)
+            self.assertTrue(data_partial["installed"])
+            self.assertTrue(data_partial["datcnv_only_ready"])
+            self.assertFalse(data_partial["standard_sbe_ready"])
+            self.assertEqual(len(data_partial["missing_chain_modules"]), 6)
+
+            for exe_name in [
+                "FilterW.exe",
+                "AlignCTDW.exe",
+                "CellTMW.exe",
+                "LoopEditW.exe",
+                "DeriveW.exe",
+                "BinAvgW.exe",
+                "SBEBatch.exe",
+            ]:
+                (sbe_dir / exe_name).write_bytes(b"stub")
+
+            res_full = subprocess.run(
+                [sys.executable, str(ensure_py), "--check", "--sbe-cli-dir", str(sbe_dir)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            data_full = json.loads(res_full.stdout)
+            self.assertTrue(data_full["installed"])
+            self.assertTrue(data_full["datcnv_only_ready"])
+            self.assertTrue(data_full["standard_sbe_ready"])
+            self.assertEqual(data_full["missing_chain_modules"], [])
+            self.assertIsNotNone(data_full["modules"]["BinAvgW.exe"])
+            self.assertIsNotNone(data_full["modules"]["SBEBatch.exe"])
+
+    def test_compute_config_hash_and_odb_example_sbe_mode(self):
+        repo_root = Path(__file__).resolve().parent.parent
+        odb_cfg = json.loads((repo_root / "examples" / "odb_ctd15moa" / "job_config.json").read_text(encoding="utf-8"))
+        self.assertEqual(odb_cfg.get("sbe_processing_mode"), "datcnv_only")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            psa_dir = Path(tmp) / "psa"
+            psa_dir.mkdir(parents=True, exist_ok=True)
+            bin_psa = psa_dir / "BinAvg.psa"
+            bin_psa.write_text("<Bin_Average><BinSize value=\"1.0\" /></Bin_Average>\n", encoding="utf-8")
+
+            cfg_std = {"selected_casts": ["1-1"], "sbe_processing_mode": "standard_sbe", "sbe_psa_dir": str(psa_dir)}
+            cfg_legacy = {"selected_casts": ["1-1"], "sbe_processing_mode": "datcnv_only", "sbe_psa_dir": str(psa_dir)}
+            h_std = run_pipeline.compute_config_hash(cfg_std)
+            h_legacy = run_pipeline.compute_config_hash(cfg_legacy)
+            self.assertNotEqual(h_std, h_legacy)
+
+            bin_psa.write_text("<Bin_Average><BinSize value=\"2.0\" /></Bin_Average>\n", encoding="utf-8")
+            h_std_changed = run_pipeline.compute_config_hash(cfg_std)
+            self.assertNotEqual(h_std, h_std_changed)
 
 
