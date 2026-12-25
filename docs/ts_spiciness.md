@@ -1,5 +1,7 @@
 # T–S Diagram & Isopycnal Spiciness Methodology
 
+**English** | [繁體中文](ts_spiciness.zh-TW.md)
+
 This document describes the scientific methodology and implementation of `scripts/plot_ts_diagram.py`, which generates publication-ready Temperature–Salinity ($T$–$S$) and isopycnal spiciness ($\pi$) diagnostics (`ts_diagram.png`).
 
 ---
@@ -49,3 +51,4 @@ For each station (restricting deep/oceanic water masses such as `Kuroshio` and `
 2. McDougall, T. J., & Krzysik, O. A. (2015). Spiciness. *Journal of Marine Research*, 73(5), 141–152. https://doi.org/10.1357/002224015816665589
 3. IOC, SCOR, and IAPSO (2010). *The international thermodynamic equation of seawater – 2010: Calculation and use of thermodynamic properties*. IOC Manuals and Guides No. 56, UNESCO.
 4. Fofonoff, N. P., & Millard, R. C. Jr. (1983). *Algorithms for computation of fundamental properties of seawater*. UNESCO Technical Papers in Marine Science No. 44.
+5. Bryden, H. L. (1973). New polynomials for thermal expansion, adiabatic temperature gradient and potential temperature of sea water. *Deep Sea Research and Oceanographic Abstracts*, 20(4), 401–408. https://doi.org/10.1016/0011-7471(73)90063-6

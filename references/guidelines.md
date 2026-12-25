@@ -43,11 +43,11 @@ flowchart TD
 
 ---
 
-## 3. Sea-Bird CLI 7 步驟處理鏈與呼叫規範 (詳細請參閱 docs/sbe_processing.md)
+## 3. Sea-Bird CLI 7 步驟處理鏈與呼叫規範 (詳細請參閱 docs/sbe_processing.zh-TW.md)
 
 - **處理模式與 7 步驟鏈**：
   - 執行前可用 `python scripts/ensure_seabird_cli.py --check` 檢核所有 7 個模組（`DatCnvW`, `FilterW`, `AlignCTDW`, `CellTMW`, `LoopEditW`, `DeriveW`, `BinAvgW`）。
-  - `standard_sbe`（預設）依序執行 7 步驟處理鏈，並依 `.XMLCON` 動態偵測感測器（無 SBE 43 溶氧感測器之測站亦不會失敗），最終以 `BinAvgW` (`BinType=2`, meters) 完成 1 m 分層；`datcnv_only` 僅執行 `DatCnvW.exe`。詳細規範與官方手冊連結請參閱 [`docs/sbe_processing.md`](../docs/sbe_processing.md)。
+  - `standard_sbe`（預設）依序執行 7 步驟處理鏈，並依 `.XMLCON` 動態偵測感測器（無 SBE 43 溶氧感測器之測站亦不會失敗），最終以 `BinAvgW` (`BinType=2`, meters) 完成 1 m 分層；`datcnv_only` 僅執行 `DatCnvW.exe`。詳細規範與官方手冊連結請參閱 [`docs/sbe_processing.zh-TW.md`](../docs/sbe_processing.zh-TW.md)。
 - **命令列語法禁忌**：
   - Sea-Bird Windows CLI 工具之參數開關 **嚴禁使用冒號**！
   - **正確語法**：
@@ -74,9 +74,9 @@ flowchart TD
 
 ---
 
-## 5. Julia `DIVAnd` 二維變分內插規範 (詳細請參閱 docs/divand_algorithm.md)
+## 5. Julia `DIVAnd` 二維變分內插規範 (詳細請參閱 docs/divand_algorithm.zh-TW.md)
 
-- **演算法核心與參數文件**：詳細數學目標函數、參數設定與海洋物理考量，請參閱 [Julia DIVAnd 演算法與參數解析文件](../docs/divand_algorithm.md)。
+- **演算法核心與參數文件**：詳細數學目標函數、參數設定與海洋物理考量，請參閱 [Julia DIVAnd 演算法與參數解析文件](../docs/divand_algorithm.zh-TW.md)。
 - **背景均值中心化 (Anomaly Inversion)**：
   - 在變分分析前先扣除該參數之觀測平均值 $v_{\text{anom}} = v_{\text{obs}} - \bar{v}$，完成內插後再補回 $\bar{v}$。這能確保如鹽度（約 34.5 psu）在觀測邊緣平滑收斂至環境均值，避免邊界震盪。
 - **相關長度 (Correlation Lengths)**：

@@ -1,5 +1,7 @@
 # Sea-Bird SBE Data Processing Integration
 
+**English** | [繁體中文](sbe_processing.zh-TW.md)
+
 This document describes how `ctd-section-pipeline` automates Windows **Sea-Bird SBE Data Processing** CLI modules from Python, the two supported processing modes (`standard_sbe` and `datcnv_only`), and the built-in quality-control and fail-fast guards.
 
 ---
