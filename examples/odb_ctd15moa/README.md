@@ -43,6 +43,8 @@ python scripts/parse_cr_table.py --input examples/odb_ctd15moa/ODB-CTD15MOA-CR.d
 
 Outputs are written to `examples/odb_ctd15moa/output/` (gitignored).
 
+![Northern Taiwan Shelf to Kuroshio Station Map Preview](./preview_station_map.png)
+
 ![Northern Taiwan Shelf to Kuroshio Section Preview](./preview_section.png)
 
 ![Northern Taiwan Shelf to Kuroshio T-S & Spiciness Preview](./preview_ts_diagram.png)

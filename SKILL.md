@@ -11,7 +11,7 @@ license: MIT
 compatibility: "Requires Python 3.8+, R >= 4.2.0, and Julia >= 1.9 (or Docker). Word .docx CR Tables parse natively via Python; legacy .doc conversion requires Windows, desktop Microsoft Word, and pywin32."
 metadata:
   author: ethanchen-ai
-  version: "1.0.0"
+  version: "2.0.0"
   category: scientific-workflows
   tags: [oceanography, ctd, seabird, divand, odv, section-plot, ts-diagram]
 ---
