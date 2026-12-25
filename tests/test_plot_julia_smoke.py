@@ -94,7 +94,7 @@ def _read_numeric_matrix(csv_path: Path) -> list[list[float]]:
     return rows
 
 
-class TestRJuliaSmoke(unittest.TestCase):
+class TestPlotJuliaSmoke(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out_dir = Path(self.tmp.name)
