@@ -999,34 +999,68 @@ def _snap_tight_bounds(v_min: float, v_max: float, step: float, lower_bound: flo
     return round(lo, 6), round(hi, 6)
 
 
-def compute_recommended_bm(param: str, v_min: float, v_max: float) -> list[float]:
+NICE_STEPS = [0.05, 0.1, 0.2, 0.25, 0.5, 1.0, 2.0, 2.5, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0]
+
+
+def compute_recommended_bm(
+    param: str,
+    v_min: float,
+    v_max: float,
+    values: list[float] | np.ndarray | None = None,
+) -> list[float]:
+    """Compute statistical SD + robust-quantile color bounds & contour intervals [zmax, zmin, major, minor]."""
     p_low = param.lower()
-    if "par" in p_low:
-        lo, hi = _snap_tight_bounds(max(0.0, v_min), max(0.0, v_max), step=10.0, lower_bound=0.0)
-        return [hi, lo, 50.0, 10.0]
-    if "fl" in p_low:
-        lo, hi = _snap_tight_bounds(max(0.0, v_min), max(0.0, v_max), step=0.1, lower_bound=0.0)
-        return [hi, lo, 0.5, 0.1]
-    if any(k in p_low for k in ("trans", "beam", "xmiss")):
-        lo, hi = _snap_tight_bounds(v_min, min(100.0, v_max), step=1.0, upper_bound=100.0)
-        return [hi, lo, 5.0, 1.0]
-    if "temp" in p_low:
-        lo, hi = _snap_tight_bounds(v_min, v_max, step=2.5)
-        return [hi, lo, 2.5, 0.5]
-    if "sal" in p_low:
-        lo, hi = _snap_tight_bounds(v_min, v_max, step=0.05)
-        return [hi, lo, 0.2, 0.05]
-    if "oxy" in p_low:
-        lo, hi = _snap_tight_bounds(max(0.0, v_min), max(0.0, v_max), step=0.05, lower_bound=0.0)
-        return [hi, lo, 0.5, 0.1]
-    if "sigma" in p_low or "dens" in p_low:
-        lo, hi = _snap_tight_bounds(v_min, v_max, step=0.05)
-        return [hi, lo, 0.5, 0.1]
-    span = max(1e-6, v_max - v_min)
-    major = round(span / 8.0, 4) or 1.0
-    minor = round(major / 4.0, 5) or 0.25
-    lo, hi = _snap_tight_bounds(v_min, v_max, step=minor)
-    return [hi, lo, major, minor]
+    if values is not None:
+        arr = np.asarray(values, dtype=float)
+        arr = arr[np.isfinite(arr)]
+    else:
+        arr = np.empty(0, dtype=float)
+    if arr.size == 0:
+        arr = np.array([float(v_min), float(v_max)], dtype=float)
+
+    vmin = float(np.min(arr))
+    vmax = float(np.max(arr))
+    p02 = float(np.percentile(arr, 2.0))
+    p98 = float(np.percentile(arr, 98.0))
+    sd = float(np.std(arr))
+    core_span = max(p98 - p02, 1e-6)
+
+    is_surface_skewed = ("par" in p_low) or ("fl" in p_low)
+    if is_surface_skewed:
+        lo = max(0.0, vmin)
+        hi = vmax
+    else:
+        lo = p02 if (p02 - vmin) > 0.35 * core_span else vmin
+        hi = p98 if (vmax - p98) > 0.35 * core_span else vmax
+
+    is_beam = any(k in p_low for k in ("trans", "beam", "xmiss"))
+    has_zero_floor = is_surface_skewed or ("oxy" in p_low) or is_beam
+    if has_zero_floor:
+        lo = max(0.0, lo)
+    if is_beam:
+        hi = min(100.0, hi)
+
+    span = max(hi - lo, 1e-6)
+    raw_step = max(span / 10.0, min(sd * 0.45, span / 5.0))
+    step = NICE_STEPS[-1]
+    for n in NICE_STEPS:
+        if n >= raw_step * 0.85:
+            step = n
+            break
+
+    zmin = math.floor(lo / step + 1e-9) * step
+    zmax = math.ceil(hi / step - 1e-9) * step
+    if has_zero_floor:
+        zmin = max(0.0, zmin)
+    if is_beam:
+        zmax = min(100.0, zmax)
+    if zmax <= zmin:
+        zmax = zmin + step
+        if is_beam and zmax > 100.0:
+            zmax = 100.0
+            zmin = max(0.0, zmax - step)
+
+    return [round(zmax, 4), round(zmin, 4), step, round(step / 5.0, 6)]
 
 
 def build_bottom_polygon(
@@ -1477,7 +1511,7 @@ def run_process_config(config_path: str | Path) -> None:
             param_ranges[p] = {
                 "obs_min": round(v_min, 4),
                 "obs_max": round(v_max, 4),
-                "recommended_bm": compute_recommended_bm(p, v_min, v_max),
+                "recommended_bm": compute_recommended_bm(p, v_min, v_max, values=vals),
             }
     _atomic_write_text(out_dir / "param_ranges.json", json.dumps(param_ranges, indent=2, ensure_ascii=False))
     print(f"[Step 1 完成] 1m 網格化檔案與 DIVAnd 輸入矩陣已輸出至: {out_dir}", flush=True)

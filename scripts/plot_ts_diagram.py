@@ -798,13 +798,26 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     ss, tt = np.meshgrid(s_grid, t_grid)
     sig_grid = compute_sigma_theta(ss, tt, 0.0)
     sig_min, sig_max = float(np.nanmin(sig_grid)), float(np.nanmax(sig_grid))
+    sig_span = sig_max - sig_min
+    if sig_span <= 5.0:
+        iso_step = 0.5
+    elif sig_span <= 12.0:
+        iso_step = 1.0
+    elif sig_span <= 25.0:
+        iso_step = 2.0
+    else:
+        iso_step = 5.0
 
-    reg_start = math.floor(sig_min * 2.0) / 2.0
-    reg_stop = math.ceil(sig_max * 2.0) / 2.0
-    reg_breaks = np.arange(reg_start, reg_stop + 0.01, 0.5)
-    key_breaks = [23.0, 24.6, 26.6]
-    key_breaks_in = [kb for kb in key_breaks if sig_min <= kb <= sig_max]
-    reg_breaks = [round(float(rb), 4) for rb in reg_breaks if not any(abs(rb - kb) < 1e-6 for kb in key_breaks_in)]
+    reg_start = math.floor(sig_min / iso_step) * iso_step
+    reg_stop = math.ceil(sig_max / iso_step) * iso_step
+    reg_breaks_all = [round(float(rb), 4) for rb in np.arange(reg_start, reg_stop + iso_step * 0.01, iso_step)]
+    if sig_span <= 8.0:
+        key_breaks = [23.0, 24.6, 26.6]
+        key_breaks_in = [kb for kb in key_breaks if sig_min <= kb <= sig_max]
+        reg_breaks = [rb for rb in reg_breaks_all if not any(abs(rb - kb) < 1e-6 for kb in key_breaks_in)]
+    else:
+        key_breaks_in = []
+        reg_breaks = [rb for rb in reg_breaks_all if sig_min <= rb <= sig_max]
 
     disp_label_map = _build_display_labels(df["Station_Cast"])
     stn_labels = df.sort_values("Depth").groupby("Station_Cast", as_index=False).first()
@@ -865,7 +878,18 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             env_handles.append(patch)
 
     if reg_breaks:
-        ax_ts.contour(ss, tt, sig_grid, levels=reg_breaks, colors="#cbd5e1", linewidths=0.5, zorder=2)
+        if sig_span <= 8.0:
+            ax_ts.contour(ss, tt, sig_grid, levels=reg_breaks, colors="#cbd5e1", linewidths=0.5, zorder=2)
+        else:
+            cs_reg = ax_ts.contour(ss, tt, sig_grid, levels=reg_breaks, colors="#94a3b8", linewidths=0.65, zorder=2)
+            label_levels = reg_breaks if len(reg_breaks) <= 8 else reg_breaks[::2]
+            if label_levels:
+                lbls_reg = ax_ts.clabel(cs_reg, levels=label_levels, inline=True, fmt="%.1f", fontsize=8.0, inline_spacing=4)
+                halo_iso = [pe.withStroke(linewidth=2.0, foreground="white")]
+                for txt in lbls_reg:
+                    txt.set_color("#334155")
+                    txt.set_fontweight("bold")
+                    txt.set_path_effects(halo_iso)
 
     if key_breaks_in:
         cs_key = ax_ts.contour(

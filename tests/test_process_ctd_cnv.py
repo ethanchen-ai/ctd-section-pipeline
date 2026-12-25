@@ -516,6 +516,33 @@ class TestProcessCtdCnvPython(unittest.TestCase):
         self.assertEqual(rows[4]["salinity"], "NA")
         self.assertEqual(rows[4]["sigmaTheta"], "NA")
 
+    def test_compute_recommended_bm_sd_step_and_outlier_robustness(self):
+        # Low-SD tight open-ocean salinity -> fine step (0.1 or 0.2)
+        tight_sal = np.linspace(34.2, 34.9, 100)
+        bm_tight = process_ctd_cnv.compute_recommended_bm("salinity", 34.2, 34.9, values=tight_sal)
+        self.assertLessEqual(bm_tight[2], 0.2)
+        self.assertEqual(bm_tight[3], round(bm_tight[2] / 5.0, 6))
+
+        # High-SD wide fjord/estuarine salinity -> much larger adaptive step
+        wide_sal = np.concatenate([np.linspace(10.0, 35.0, 50), np.array([10.0] * 25 + [35.0] * 25)])
+        bm_wide = process_ctd_cnv.compute_recommended_bm("salinity", 10.0, 35.0, values=wide_sal)
+        self.assertGreaterEqual(bm_wide[2], 2.0)
+        self.assertLessEqual(bm_wide[1], 10.0)
+        self.assertGreaterEqual(bm_wide[0], 35.0)
+
+        # Outlier / fjord tail robustness: isolated surface freshwater spike (12.0)
+        # below a tight 34.0..34.8 core should be clipped to p02, not stretch zmin to 12.0
+        fjord_sal = np.concatenate([np.array([12.0]), np.linspace(34.0, 34.8, 99)])
+        bm_robust = process_ctd_cnv.compute_recommended_bm("salinity", 12.0, 34.8, values=fjord_sal)
+        self.assertGreater(bm_robust[1], 30.0)
+        self.assertLessEqual(bm_robust[2], 0.5)
+
+        # Surface-skewed PAR/fluorescence must NOT clip surface peak vmax, and lo >= 0.0
+        par_vals = np.concatenate([np.zeros(98), np.array([800.0, 1200.0])])
+        bm_par = process_ctd_cnv.compute_recommended_bm("par", 0.0, 1200.0, values=par_vals)
+        self.assertEqual(bm_par[1], 0.0)
+        self.assertGreaterEqual(bm_par[0], 1200.0)
+
 
 if __name__ == "__main__":
     unittest.main()
