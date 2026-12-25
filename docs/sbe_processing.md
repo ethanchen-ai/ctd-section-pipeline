@@ -13,7 +13,7 @@ This document describes how `ctd-section-pipeline` automates Windows **Sea-Bird 
 - **`scripts/ensure_seabird_cli.py --check`**: Verifies that the Sea-Bird SBE Data Processing directory (`SEABIRD_DIR`, `SBE_CLI_DIR`, `sbe_cli_dir`, or default `Program Files` install paths) contains the required Windows `.exe` modules before conversion starts.
 
 ### Command-Line Switches (No Colons)
-Every SBE module is invoked non-interactively with switches **without colons**:
+Every SBE module is invoked non-interactively with switches **without colons** [1]:
 
 ```powershell
 <ModuleW.exe> /p"<psa_path>" /c"<xmlcon_path>" /i"<input_path>" /o"<out_dir>" /f"<out_name>" /s
@@ -40,7 +40,7 @@ Sea-Bird GUI-backed CLI tools can still raise modal Windows dialogs (for example
 Set `sbe_processing_mode` in `job_config.json`:
 
 ### `standard_sbe` (Default — 7-Step Processing Chain)
-Runs the standard Sea-Bird SBE Data Processing 7-step chain using built-in templates in `templates/psa/` (or a custom directory via `sbe_psa_dir`):
+Runs the standard Sea-Bird SBE Data Processing 7-step chain [1] using built-in templates in `templates/psa/` (or a custom directory via `sbe_psa_dir`):
 
 | Step | Executable | Purpose |
 |---|---|---|
@@ -70,6 +70,6 @@ Runs only Step 1 (`DatCnvW.exe`) and performs downcast extraction and 1 m depth 
 
 ---
 
-## 4. Official Reference
+## 4. References
 
-- **Sea-Bird Scientific — Seasoft V2: SBE Data Processing Manual (Version 7.26.8)**: [manual-Seassoft_DataProcessing_7268.pdf](https://242648281.fs1.hubspotusercontent-na2.net/hubfs/242648281/Product%20Assets/SBE%2049/Manuals/manual-Seassoft_DataProcessing_7268.pdf)
+1. Sea-Bird Scientific — *Seasoft V2: SBE Data Processing Manual (Version 7.26.8)*. [manual-Seassoft_DataProcessing_7268.pdf](https://242648281.fs1.hubspotusercontent-na2.net/hubfs/242648281/Product%20Assets/SBE%2049/Manuals/manual-Seassoft_DataProcessing_7268.pdf)

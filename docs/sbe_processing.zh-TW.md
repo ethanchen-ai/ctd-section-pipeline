@@ -13,7 +13,7 @@
 - **`scripts/ensure_seabird_cli.py --check`**：於轉檔開始前，自動搜尋 `SEABIRD_DIR`、`SBE_CLI_DIR`、`sbe_cli_dir` 或預設 `Program Files` 安裝路徑，確認所需的 Windows `.exe` 模組皆已就緒。
 
 ### 命令列參數語法（嚴禁使用冒號）
-所有 SBE 模組皆以非互動式參數呼叫，開關**嚴禁使用冒號**：
+所有 SBE 模組皆以非互動式參數呼叫，開關**嚴禁使用冒號** [1]：
 
 ```powershell
 <ModuleW.exe> /p"<psa_path>" /c"<xmlcon_path>" /i"<input_path>" /o"<out_dir>" /f"<out_name>" /s
@@ -40,7 +40,7 @@ Sea-Bird GUI CLI 工具在遇到 `.psa` XML 格式異常或缺少感測器通道
 可於 `job_config.json` 中設定 `sbe_processing_mode`：
 
 ### `standard_sbe`（預設 — 7 步驟標準處理鏈）
-使用內建 `templates/psa/`（或透過 `sbe_psa_dir` 指定自訂 `.psa` 目錄），依序執行 Sea-Bird SBE Data Processing 7 步驟標準處理鏈：
+使用內建 `templates/psa/`（或透過 `sbe_psa_dir` 指定自訂 `.psa` 目錄），依序執行 Sea-Bird SBE Data Processing 7 步驟標準處理鏈 [1]：
 
 | 步驟 | 執行檔 | 用途說明 |
 |---|---|---|
@@ -49,7 +49,7 @@ Sea-Bird GUI CLI 工具在遇到 `.psa` XML 格式異常或缺少感測器通道
 | 3 | `AlignCTDW.exe` | 相對於壓力校正溫度、電導度與溶氧通道的時間延遲 |
 | 4 | `CellTMW.exe` | 修正電導度感測器之熱慣性（Thermal Mass）效應 |
 | 5 | `LoopEditW.exe` | 將船體搖晃或上提造成之壓力反轉掃描標記為 `bad_flag` |
-| 6 | `DeriveW.exe` | 計算衍生水文參數（鹽度、位密差 $\sigma_\theta$、溶氧） |
+| 6 | `DeriveW.exe` | 計算衍生水文參數（鹽度、位密異常 $\sigma_\theta$ 與溶氧） |
 | 7 | `BinAvgW.exe` | 將有效下放段資料分層平均至 1 米水深網格（`BinType = 2`，公尺） |
 
 **`.XMLCON` 動態感測器偵測**：
@@ -70,6 +70,6 @@ Sea-Bird GUI CLI 工具在遇到 `.psa` XML 格式異常或缺少感測器通道
 
 ---
 
-## 4. 官方參考文獻
+## 4. 參考文獻 (References)
 
-- **Sea-Bird Scientific — Seasoft V2: SBE Data Processing Manual (Version 7.26.8)**：[manual-Seassoft_DataProcessing_7268.pdf](https://242648281.fs1.hubspotusercontent-na2.net/hubfs/242648281/Product%20Assets/SBE%2049/Manuals/manual-Seassoft_DataProcessing_7268.pdf)
+1. Sea-Bird Scientific — *Seasoft V2: SBE Data Processing Manual (Version 7.26.8)*. [manual-Seassoft_DataProcessing_7268.pdf](https://242648281.fs1.hubspotusercontent-na2.net/hubfs/242648281/Product%20Assets/SBE%2049/Manuals/manual-Seassoft_DataProcessing_7268.pdf)

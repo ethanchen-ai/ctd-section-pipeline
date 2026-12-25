@@ -35,5 +35,7 @@ Thumbs.db
 !examples/odb_ctd15moa/ctd/*.hex
 !examples/odb_ctd15moa/ctd/*.XMLCON
 !examples/odb_ctd15moa/preview_section.png
+!examples/odb_ctd15moa/preview_*.png
+!docs/images/*.png
 
 

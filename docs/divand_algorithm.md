@@ -12,14 +12,14 @@
 
 ### Why DIVAnd Instead of Traditional Objective Analysis (OA)?
 - **Computational Scaling**: Classical Objective Analysis / Kriging requires inverting a dense $N \times N$ covariance matrix at $\mathcal{O}(N^3)$ complexity, which becomes slow and memory-intensive for large hydrographic datasets.
-- **Sparse Linear Solver**: DIVAnd reformulates interpolation as a continuous variational optimization discretized on a finite-difference grid, solving a sparse linear system at $\mathcal{O}(M)$ complexity ($M$ = number of grid points) for orders-of-magnitude faster execution.
-- **Physical Boundary Conditions**: Traditional methods struggle with irregular coastlines and seabed topography, often leaking water properties across peninsulas or into the seafloor. DIVAnd naturally enforces impermeable Neumann boundary conditions ($\alpha_{bc} = 2$) along the seabed mask.
+- **Sparse Linear Solver**: DIVAnd reformulates interpolation as a continuous variational optimization discretized on a finite-difference grid, solving a sparse linear system at $\mathcal{O}(M)$ complexity ($M$ = number of grid points) for orders-of-magnitude faster execution [1].
+- **Physical Boundary Conditions**: Traditional methods struggle with irregular coastlines and seabed topography, often leaking water properties across peninsulas or into the seafloor. DIVAnd naturally enforces impermeable Neumann boundary conditions ($\alpha_{bc} = 2$) along the seabed mask [1].
 
 ---
 
 ## 2. Mathematical Cost Function
 
-DIVAnd solves for the optimal smooth hydrographic field $\phi(\mathbf{x})$ by minimizing the cost functional $J(\phi)$:
+DIVAnd solves for the optimal smooth hydrographic field $\phi(\mathbf{x})$ by minimizing the cost functional $J(\phi)$ [1]:
 
 $$J(\phi) = \sum_{i=1}^{N} \frac{\left(\phi(\mathbf{x}_i) - d_i\right)^2}{\epsilon^2 \sigma_i^2} + \int_{\Omega} \left[ \alpha_0 \phi^2 + \alpha_1 \|\nabla \phi\|^2 + \alpha_2 (\Delta \phi)^2 + \dots \right] d\Omega$$
 
@@ -56,7 +56,6 @@ For each oceanographic sensor, `scripts/process_ctd_cnv.py` dynamically generate
 
 ## 5. References
 
-1. **DIVAnd.jl Repository**: [https://github.com/gher-ulg/DIVAnd.jl](https://github.com/gher-ulg/DIVAnd.jl)
-2. **Ocean Data View (ODV)**: [https://odv.awi.de/](https://odv.awi.de/)
-3. **Foundational Paper**:
-   - Barth, A., Beckers, J. M., Troupin, C., Alvera-Azcárate, A., & Vandenbulcke, L. (2014). *divand-1.0: n-dimensional variational analysis of irregularly located observations*. **Geoscientific Model Development**, 7(1), 225–241.
+1. Barth, A., Beckers, J. M., Troupin, C., Alvera-Azcárate, A., & Vandenbulcke, L. (2014). *divand-1.0: n-dimensional variational analysis of irregularly located observations*. **Geoscientific Model Development**, 7(1), 225–241. https://doi.org/10.5194/gmd-7-225-2014
+2. **DIVAnd.jl Repository**: [https://github.com/gher-ulg/DIVAnd.jl](https://github.com/gher-ulg/DIVAnd.jl)
+3. **Ocean Data View (ODV)**: [https://odv.awi.de/](https://odv.awi.de/)

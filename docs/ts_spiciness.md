@@ -2,13 +2,13 @@
 
 **English** | [繁體中文](ts_spiciness.zh-TW.md)
 
-This document describes the scientific methodology and implementation of `scripts/plot_ts_diagram.py`, which generates publication-ready Temperature–Salinity ($T$–$S$) and isopycnal spiciness ($\pi$) diagnostics (`ts_diagram.png`).
+This document describes the scientific methodology and implementation of `scripts/plot_ts_diagram.py`, which generates publication-ready Temperature–Salinity (T–S) and isopycnal spiciness ($\pi$) diagnostics (`ts_diagram.png`) [1], [2].
 
 ---
 
 ## 1. Dual-Panel Design
 
-- **Panel (a) — $T$–$S$ Diagram & Upstream Envelopes**:
+- **Panel (a) — T–S Diagram & Upstream Envelopes**:
   - Plots practical salinity ($S$, psu) vs. in-situ temperature ($T$, °C) colored by depth (m), with surface-to-bottom cast trajectories and surface station tags.
   - Overlays potential density anomaly ($\sigma_\theta$, kg/m³) contours at $0.5\text{ kg/m}^3$ intervals and highlighted key isopycnals ($23.0, 24.6, 26.6\text{ kg/m}^3$).
   - Renders translucent, outlined upstream water-mass reference envelopes when `ts_upstream_envelope` is enabled, plus a lower-left geographic inset map with true $1/\cos(\text{lat})$ aspect ratio, coastlines, station transect, and upstream reference locations.
@@ -22,12 +22,12 @@ This document describes the scientific methodology and implementation of `script
 
 `compute_sigma_and_spice()` in `scripts/plot_ts_diagram.py` supports two thermodynamic backends:
 
-1. **TEOS-10 (`gsw`, preferred when installed)**:
-   - Converts practical salinity $S_P$ and in-situ temperature $t$ to Absolute Salinity ($S_A$) and Conservative Temperature ($\Theta$) via `gsw.SA_from_SP` and `gsw.CT_from_t`.
-   - Computes surface-referenced potential density anomaly $\sigma_0$ (`gsw.sigma0`) and spiciness $\pi_0$ (`gsw.spiciness0`).
-2. **Pure-NumPy UNESCO EOS-80 + Flament (2002) Fallback (zero extra dependencies)**:
-   - When `gsw` is not installed, integrates potential temperature $\theta$ from in-situ pressure using Bryden's (1973) adiabatic lapse rate and 4-step Runge–Kutta integration, then evaluates UNESCO EOS-80 1-atm density (`unesco_sigma0`).
-   - Evaluates Flament's (2002) 5th-order polynomial isopycnal spiciness $\pi(\theta, S)$ (`flament_spiciness`), ensuring identical out-of-the-box behavior in standard scientific Python environments.
+1. **TEOS-10 (`gsw`, preferred when installed)** [3]:
+   - Converts practical salinity $S_P$ and in-situ temperature $t$ to Absolute Salinity ($S_A$) and Conservative Temperature ($\Theta$) via `gsw.SA_from_SP` and `gsw.CT_from_t` [3].
+   - Computes surface-referenced potential density anomaly $\sigma_0$ (`gsw.sigma0`) [3] and spiciness $\pi_0$ (`gsw.spiciness0`) [2], [3].
+2. **Pure-NumPy UNESCO EOS-80 + Flament (2002) Fallback (zero extra dependencies)** [1], [4]:
+   - When `gsw` is not installed, integrates potential temperature $\theta$ from in-situ pressure using Bryden's (1973) adiabatic lapse rate and 4-step Runge–Kutta integration [5], then evaluates UNESCO EOS-80 1-atm density (`unesco_sigma0`) [4].
+   - Evaluates Flament's (2002) 5th-order polynomial isopycnal spiciness $\pi(\theta, S)$ (`flament_spiciness`) [1], ensuring identical out-of-the-box behavior in standard scientific Python environments.
 
 ---
 
