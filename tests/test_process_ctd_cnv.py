@@ -429,6 +429,93 @@ class TestProcessCtdCnvPython(unittest.TestCase):
         self.assertEqual(len(lines), 3)
         self.assertNotIn("NA", lines[0])
 
+    def test_gross_range_qc_bounds_and_pipeline(self):
+        import io
+        from contextlib import redirect_stdout
+
+        # Direct unit checks on GROSS_PHYSICAL_BOUNDS
+        t_clean, t_cnt, _ = process_ctd_cnv.filter_gross_physical_bounds(
+            np.array([-46.0, -1.8, 12.5, 40.0, 42.0]), "temperature"
+        )
+        self.assertEqual(t_cnt, 2)
+        self.assertTrue(math.isnan(t_clean[0]) and math.isnan(t_clean[4]))
+        self.assertAlmostEqual(t_clean[1], -1.8)
+
+        s_clean, s_cnt, _ = process_ctd_cnv.filter_gross_physical_bounds(
+            np.array([-0.3, 3.1, 36.3, 185.0]), "salinity"
+        )
+        self.assertEqual(s_cnt, 2)
+        self.assertTrue(math.isnan(s_clean[0]) and math.isnan(s_clean[3]))
+        self.assertAlmostEqual(s_clean[1], 3.1)
+        self.assertAlmostEqual(s_clean[2], 36.3)
+
+        o2_clean, o2_cnt, _ = process_ctd_cnv.filter_gross_physical_bounds(
+            np.array([6.2, 2600.0, -0.5]), "oxygen"
+        )
+        self.assertEqual(o2_cnt, 2)
+        self.assertAlmostEqual(o2_clean[0], 6.2)
+
+        # End-to-end run_process_config: spikes rejected before 1m binning, valid Arctic/Baltic/subtropical preserved
+        ctd_dir = self.out_dir / "ctd_qc"
+        ctd_dir.mkdir(parents=True, exist_ok=True)
+        cnv_p = ctd_dir / "1-1.cnv"
+        cnv_p.write_text(
+            "* Sea-Bird SBE 9 Data File:\n"
+            "# nvalues = 5\n"
+            "# name 0 = prDM: Pressure, Digiquartz [db]\n"
+            "# name 1 = depSM: Depth [salt water, m]\n"
+            "# name 2 = t090C: Temperature [ITS-90, deg C]\n"
+            "# name 3 = sal00: Salinity, Practical [PSU]\n"
+            "# name 4 = sbeox0Mg/L: Oxygen, SBE 43 [mg/l]\n"
+            "# bad_flag = -9.990e-29\n"
+            "*END*\n"
+            "   1.0   1.0   -46.0   -0.30   2600.0\n"
+            "   2.0   2.0    -1.8    3.10      8.5\n"
+            "   3.0   3.0    25.0   36.30      5.2\n"
+            "   4.0   4.0    10.0  185.00      6.0\n",
+            encoding="utf-8",
+        )
+        cr_csv = self.out_dir / "cr_qc.csv"
+        cr_csv.write_text(
+            "Station_Cast,Station,Cast,Date,Start_Time,Latitude,Longitude,Bottom_Depth,Target_Depth\n"
+            "1-1,1,1,2026/07/01,0800,78.0,15.0,100,80\n",
+            encoding="utf-8",
+        )
+        out_qc = self.out_dir / "out_qc"
+        cfg_p = self.out_dir / "job_qc.json"
+        cfg_p.write_text(
+            json.dumps({
+                "ctd_dir": str(ctd_dir),
+                "cr_table_csv": str(cr_csv),
+                "output_dir": str(out_qc),
+                "selected_casts": ["1-1"],
+                "selected_params": ["temperature", "salinity", "oxygen", "sigmaTheta"],
+                "sbe_processing_mode": "datcnv_only",
+            }),
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            process_ctd_cnv.run_process_config(cfg_p)
+        log_txt = buf.getvalue()
+        self.assertIn("[GrossRange QC]", log_txt)
+
+        with (out_qc / "ctd_1m_profiles.csv").open("r", encoding="utf-8-sig", newline="") as f:
+            rows = {int(float(r["Depth"])): r for r in csv.DictReader(f)}
+        # Depth 1 had all spiked T/S/O2 -> all NA (and derived sigmaTheta NA)
+        self.assertEqual(rows[1]["temperature"], "NA")
+        self.assertEqual(rows[1]["salinity"], "NA")
+        self.assertEqual(rows[1]["oxygen"], "NA")
+        self.assertEqual(rows[1]["sigmaTheta"], "NA")
+        # Depth 2 (Arctic -1.8 C, Baltic 3.1 psu) and Depth 3 (subtropical 36.3 psu) untouched
+        self.assertAlmostEqual(float(rows[2]["temperature"]), -1.8, places=3)
+        self.assertAlmostEqual(float(rows[2]["salinity"]), 3.1, places=3)
+        self.assertAlmostEqual(float(rows[3]["salinity"]), 36.3, places=3)
+        # Depth 4 had valid T=10.0, spiked S=185.0 -> T preserved, S and derived sigmaTheta NA
+        self.assertAlmostEqual(float(rows[4]["temperature"]), 10.0, places=3)
+        self.assertEqual(rows[4]["salinity"], "NA")
+        self.assertEqual(rows[4]["sigmaTheta"], "NA")
+
 
 if __name__ == "__main__":
     unittest.main()

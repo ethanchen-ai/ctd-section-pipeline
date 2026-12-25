@@ -701,6 +701,37 @@ def filter_bad_flag_values(vals: np.ndarray, bad_flag: float | None) -> tuple[np
     return arr, count
 
 
+GROSS_PHYSICAL_BOUNDS: dict[str, tuple[float, float]] = {
+    "temperature": (-2.5, 40.0),
+    "salinity": (0.0, 45.0),
+    "sigmaTheta": (-5.0, 45.0),
+    "oxygen": (0.0, 25.0),
+    "beamTransmission": (0.0, 100.0),
+    "fluorescence": (0.0, 100.0),
+    "par": (0.0, 5000.0),
+}
+
+
+def filter_gross_physical_bounds(
+    vals: np.ndarray,
+    param_name: str,
+    bounds: dict[str, tuple[float, float]] | None = None,
+) -> tuple[np.ndarray, int, tuple[float, float] | None]:
+    """Replace values outside physical oceanic bounds with NaN."""
+    tbl = GROSS_PHYSICAL_BOUNDS if bounds is None else bounds
+    key_map = {k.lower(): k for k in tbl}
+    canon = key_map.get(param_name.lower())
+    arr = np.asarray(vals, dtype=float).copy()
+    if canon is None:
+        return arr, 0, None
+    lo, hi = tbl[canon]
+    is_oob = np.isfinite(arr) & ((arr < lo) | (arr > hi))
+    count = int(np.sum(is_oob))
+    if count > 0:
+        arr[is_oob] = np.nan
+    return arr, count, (lo, hi)
+
+
 def determine_binning_plan(hdr_meta: dict[str, Any]) -> dict[str, Any]:
     btype = hdr_meta.get("binavg_bintype")
     bsize = hdr_meta.get("binavg_binsize")
@@ -1229,10 +1260,12 @@ def run_process_config(config_path: str | Path) -> None:
                 if t_col is not None and s_col is not None:
                     p_col = _match_param_column(down_data, "pressure") or _match_param_column(down_data, "prDM")
                     p_arr = np.asarray(down_data[p_col], dtype=float) if p_col is not None else depth_vec
+                    t_clean, _, _ = filter_gross_physical_bounds(down_data[t_col], "temperature")
+                    s_clean, _, _ = filter_gross_physical_bounds(down_data[s_col], "salinity")
                     from plot_ts_diagram import compute_sigma_theta
                     param_arrays[p] = compute_sigma_theta(
-                        np.asarray(down_data[s_col], dtype=float),
-                        np.asarray(down_data[t_col], dtype=float),
+                        s_clean,
+                        t_clean,
                         p_arr,
                     )
                     print(f"[CNV] {cast_id}: 已由 T/S/P 自動計算 {p} (UNESCO EOS-80)", flush=True)
@@ -1242,6 +1275,16 @@ def run_process_config(config_path: str | Path) -> None:
             else:
                 print(f"[警告] 在 {cast_id} 中找不到參數 '{p}'，以 NA 填補。", flush=True)
                 param_arrays[p] = np.full(len(depth_vec), np.nan, dtype=float)
+
+        for p in selected_params:
+            cleaned_p, n_oob, p_bounds = filter_gross_physical_bounds(param_arrays[p], p)
+            if n_oob > 0 and p_bounds is not None:
+                param_arrays[p] = cleaned_p
+                lo, hi = p_bounds
+                print(
+                    f"[GrossRange QC] {cast_id} ({cnv_path.name}): {p} 排除 {n_oob} 筆超出物理範圍 [{lo:g}, {hi:g}] 的異常值為 NA。",
+                    flush=True,
+                )
 
         # 1 m depth binning (or keep 1 m already-binned depths rounded to integer m)
         depths_rounded = np.round(depth_vec)

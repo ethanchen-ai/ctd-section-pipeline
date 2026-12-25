@@ -790,10 +790,19 @@ def plot_station_map(
     # Box-free sans-serif station labels with collision-aware placement & leader lines
     halo = [pe.withStroke(linewidth=2.6, foreground="white")]
     n_st = len(st_sorted)
-    st_labels = format_station_labels(
-        [r.get("Station") if r.get("Station") is not None else (r.get("Station_Cast") or "") for r in st_sorted],
-        [r.get("Cast", "") for r in st_sorted] if all("Station" in r for r in st_sorted) else None,
-    )
+    has_station_col = all("Station" in r and str(r.get("Station") or "").strip() for r in st_sorted)
+    if has_station_col:
+        st_labels = format_station_labels(
+            [r.get("Station") for r in st_sorted],
+            [r.get("Cast", "") for r in st_sorted],
+        )
+        sc_vals = [str(r.get("Station_Cast") or "").strip() for r in st_sorted]
+        if all(sc_vals) and len(set(st_labels)) < len(set(sc_vals)):
+            st_labels = format_station_labels(sc_vals)
+    else:
+        st_labels = format_station_labels(
+            [r.get("Station_Cast") or "" for r in st_sorted],
+        )
 
     fig.canvas.draw()
     pt_per_px = 72.0 / float(fig.dpi)
