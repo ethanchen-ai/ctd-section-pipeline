@@ -30,6 +30,5 @@
   "enable_ts_diagram": true,
   "ts_water_masses": "ne_taiwan_kuroshio",
   "ts_season_overlay": "summer",
-  "ts_upstream_envelope": true,
-  "enable_spiciness_panel": true
+  "ts_upstream_envelope": true
 }

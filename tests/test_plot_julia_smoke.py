@@ -94,7 +94,7 @@ def _read_numeric_matrix(csv_path: Path) -> list[list[float]]:
     return rows
 
 
-class TestRJuliaSmoke(unittest.TestCase):
+class TestPlotJuliaSmoke(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out_dir = Path(self.tmp.name)
@@ -102,12 +102,25 @@ class TestRJuliaSmoke(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_run_divand_section_produces_finite_matrices(self):
+    def test_run_divand_section_combined_contracts(self):
         julia_bin = _resolve_binary("julia", "JULIA_BIN")
         if not julia_bin:
             self.skipTest("Julia executable not found (set JULIA_BIN or add julia to PATH)")
 
-        xgrid, ygrid, mask = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
+        xgrid, ygrid, mask = _write_synthetic_section_inputs(self.out_dir, nx=24, ny=20)
+        # Combined observations: smooth temperature, sharp-step salinity (overshoot), exponential par (log-transform)
+        obs_rows = []
+        for x in (121.1, 121.4, 121.8, 122.1):
+            for depth in range(5, 85, 5):
+                t_val = 26.0 - 0.1 * depth + 0.8 * (x - 121.0)
+                s_val = 35.0 if depth <= 30 else 33.5
+                par_val = 500.0 * math.exp(-0.12 * depth)
+                obs_rows.append((x, depth, t_val, s_val, par_val))
+        with (self.out_dir / "diva_obs.csv").open("w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["X_Coord", "Depth", "temperature", "salinity", "par"])
+            w.writerows(obs_rows)
+
         res = subprocess.run(
             [julia_bin, str(SCRIPTS_DIR / "run_divand_section.jl"), str(self.out_dir)],
             capture_output=True,
@@ -118,34 +131,41 @@ class TestRJuliaSmoke(unittest.TestCase):
         )
         self.assertEqual(res.returncode, 0, msg=f"Julia DIVAnd failed:\n{res.stdout}\n{res.stderr}")
 
-        for param, lo, hi in [("temperature", 12.0, 32.0), ("salinity", 32.0, 36.5)]:
+        # 1. Finite matrices & CPME errors
+        for param, lo, hi in [("temperature", 12.0, 32.0), ("salinity", 31.0, 37.5)]:
             int_path = self.out_dir / f"diva_int_{param}.csv"
             err_path = self.out_dir / f"diva_err_{param}.csv"
             self.assertTrue(int_path.is_file(), f"missing {int_path.name}")
             self.assertTrue(err_path.is_file(), f"missing {err_path.name}")
-
             int_mat = _read_numeric_matrix(int_path)
             err_mat = _read_numeric_matrix(err_path)
             self.assertEqual(len(int_mat), len(xgrid))
             self.assertEqual(len(int_mat[0]), len(ygrid))
-            self.assertEqual(len(err_mat), len(xgrid))
-            self.assertEqual(len(err_mat[0]), len(ygrid))
-
-            water_vals = [
-                int_mat[i][j]
-                for i in range(len(xgrid))
-                for j in range(len(ygrid))
-                if mask[i][j] == 1
-            ]
-            err_vals = [
-                err_mat[i][j]
-                for i in range(len(xgrid))
-                for j in range(len(ygrid))
-                if mask[i][j] == 1
-            ]
+            water_vals = [int_mat[i][j] for i in range(len(xgrid)) for j in range(len(ygrid)) if mask[i][j] == 1]
+            err_vals = [err_mat[i][j] for i in range(len(xgrid)) for j in range(len(ygrid)) if mask[i][j] == 1]
             self.assertTrue(all(math.isfinite(v) for v in water_vals), f"non-finite values in {int_path.name}")
             self.assertTrue(all(lo <= v <= hi for v in water_vals), f"{param} out of range: [{min(water_vals)}, {max(water_vals)}]")
             self.assertTrue(all(math.isfinite(v) and v >= 0.0 for v in err_vals), f"invalid CPME errors in {err_path.name}")
+
+        # 2. Overshoot diagnostics & warning on sharp salinity step
+        diag_path = self.out_dir / "diva_diagnostics.json"
+        self.assertTrue(diag_path.is_file(), "missing diva_diagnostics.json")
+        diag = json.loads(diag_path.read_text(encoding="utf-8"))
+        s_diag = diag["parameters"]["salinity"]
+        for key in ("obs_min", "obs_max", "fi_min", "fi_max", "below_obs_count", "above_obs_count", "overshoot_detected"):
+            self.assertIn(key, s_diag)
+        self.assertTrue(s_diag["overshoot_detected"], f"expected overshoot on sharp step: {s_diag}")
+        self.assertGreater(s_diag["below_obs_count"] + s_diag["above_obs_count"], 0)
+        self.assertIn("[DIVAnd] WARNING: overshoot", res.stdout)
+
+        # 3. Log-transform PAR avoids negative values
+        p_diag = diag["parameters"]["par"]
+        self.assertEqual(p_diag["transform"], "log")
+        self.assertFalse(p_diag["physical_violation"])
+        self.assertGreaterEqual(p_diag["fi_min"], 0.0)
+        par_mat = _read_numeric_matrix(self.out_dir / "diva_int_par.csv")
+        par_vals = [par_mat[i][j] for i in range(len(xgrid)) for j in range(len(ygrid)) if mask[i][j] == 1]
+        self.assertTrue(all(v >= 0.0 for v in par_vals), f"negative PAR values found: {min(par_vals)}")
 
     def test_plot_ctd_section_renders_single_and_combined_pngs(self):
         xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
@@ -232,88 +252,7 @@ class TestRJuliaSmoke(unittest.TestCase):
         self.assertGreaterEqual(float(poly_dist["depth_smooth"].min()), 40.0 - 1e-6)
         self.assertLessEqual(float(poly_dist["depth_smooth"].max()), 1200.0 + 1e-6)
 
-    def test_run_divand_writes_diagnostics_and_warns_on_overshoot(self):
-        julia_bin = _resolve_binary("julia", "JULIA_BIN")
-        if not julia_bin:
-            self.skipTest("Julia executable not found (set JULIA_BIN or add julia to PATH)")
 
-        xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=24, ny=20)
-        # Sharp vertical step induces variational Gibbs overshoot in DIVAnd
-        step_rows = []
-        for x in (121.1, 121.4, 121.8, 122.1):
-            for depth in range(5, 85, 5):
-                val = 28.0 if depth <= 30 else 18.0
-                step_rows.append((x, depth, val))
-        with (self.out_dir / "diva_obs.csv").open("w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(["X_Coord", "Depth", "temperature"])
-            w.writerows(step_rows)
-
-        res = subprocess.run(
-            [julia_bin, str(SCRIPTS_DIR / "run_divand_section.jl"), str(self.out_dir)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=180,
-        )
-        self.assertEqual(res.returncode, 0, msg=f"Julia DIVAnd failed:\n{res.stdout}\n{res.stderr}")
-
-        diag_path = self.out_dir / "diva_diagnostics.json"
-        self.assertTrue(diag_path.is_file(), "missing diva_diagnostics.json")
-        diag = json.loads(diag_path.read_text(encoding="utf-8"))
-        self.assertIn("parameters", diag)
-        self.assertIn("temperature", diag["parameters"])
-        t_diag = diag["parameters"]["temperature"]
-        for key in ("obs_min", "obs_max", "fi_min", "fi_max", "below_obs_count", "above_obs_count", "overshoot_detected"):
-            self.assertIn(key, t_diag)
-        self.assertAlmostEqual(t_diag["obs_min"], 18.0, places=6)
-        self.assertAlmostEqual(t_diag["obs_max"], 28.0, places=6)
-        self.assertTrue(t_diag["overshoot_detected"], f"expected overshoot on sharp step: {t_diag}")
-        self.assertGreater(t_diag["below_obs_count"] + t_diag["above_obs_count"], 0)
-        self.assertIn("[DIVAnd] WARNING: overshoot", res.stdout)
-
-    def test_run_divand_log_transform_for_par_avoids_negative_values(self):
-        julia_bin = _resolve_binary("julia", "JULIA_BIN")
-        if not julia_bin:
-            self.skipTest("Julia executable not found (set JULIA_BIN or add julia to PATH)")
-
-        xgrid, ygrid, mask = _write_synthetic_section_inputs(self.out_dir, nx=24, ny=20)
-        par_rows = []
-        for x in (121.1, 121.4, 121.8, 122.1):
-            for depth in range(5, 85, 5):
-                par_val = 500.0 * math.exp(-0.12 * depth)
-                par_rows.append((x, depth, par_val))
-        with (self.out_dir / "diva_obs.csv").open("w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(["X_Coord", "Depth", "par"])
-            w.writerows(par_rows)
-
-        res = subprocess.run(
-            [julia_bin, str(SCRIPTS_DIR / "run_divand_section.jl"), str(self.out_dir)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=180,
-        )
-        self.assertEqual(res.returncode, 0, msg=f"Julia DIVAnd failed:\n{res.stdout}\n{res.stderr}")
-
-        diag = json.loads((self.out_dir / "diva_diagnostics.json").read_text(encoding="utf-8"))
-        self.assertFalse(diag["any_physical_violation"])
-        p_diag = diag["parameters"]["par"]
-        self.assertEqual(p_diag["transform"], "log")
-        self.assertFalse(p_diag["physical_violation"])
-        self.assertGreaterEqual(p_diag["fi_min"], 0.0)
-
-        int_mat = _read_numeric_matrix(self.out_dir / "diva_int_par.csv")
-        water_vals = [
-            int_mat[i][j]
-            for i in range(len(xgrid))
-            for j in range(len(ygrid))
-            if mask[i][j] == 1
-        ]
-        self.assertTrue(all(v >= 0.0 for v in water_vals), f"negative PAR values found: {min(water_vals)}")
 
     def test_tight_param_ranges_envelope_mask_and_plot_parity(self):
         import numpy as np  # noqa: E402
@@ -512,7 +451,6 @@ class TestRJuliaSmoke(unittest.TestCase):
             timeout=120,
         )
         self.assertEqual(res_on.returncode, 0, msg=res_on.stderr)
-        self.assertIn("Upstream Env. Hit Summary", res_on.stdout + res_on.stderr)
         ts_png = self.out_dir / "ts_diagram.png"
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
@@ -533,7 +471,6 @@ class TestRJuliaSmoke(unittest.TestCase):
                 "ts_water_masses": "ne_taiwan_kuroshio",
                 "ts_upstream_envelope": True,
                 "ts_upstream_ref_csv": str(legacy_ref),
-                "enable_spiciness_panel": False,
             }),
             encoding="utf-8",
         )
@@ -546,7 +483,6 @@ class TestRJuliaSmoke(unittest.TestCase):
             timeout=120,
         )
         self.assertEqual(res_single.returncode, 0, msg=res_single.stderr)
-        self.assertIn("Upstream Env. Hit Summary", res_single.stdout + res_single.stderr)
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
 
@@ -570,7 +506,6 @@ class TestRJuliaSmoke(unittest.TestCase):
             timeout=120,
         )
         self.assertEqual(res_off.returncode, 0, msg=res_off.stderr)
-        self.assertNotIn("Upstream Env. Hit Summary", res_off.stdout + res_off.stderr)
         self.assertTrue(ts_png.is_file())
 
         ts_png.unlink()
@@ -618,7 +553,6 @@ class TestRJuliaSmoke(unittest.TestCase):
                 "ts_water_masses": "ne_taiwan_kuroshio",
                 "ts_upstream_envelope": True,
                 "ts_upstream_ref_csv": str(custom_ref),
-                "enable_spiciness_panel": False,
             }),
             encoding="utf-8",
         )

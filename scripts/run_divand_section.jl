@@ -1,5 +1,5 @@
 # run_divand_section.jl
-# 讀取 process_ctd_cnv.R 產生的網格與觀測點，對所有選定之 CTD 參數執行 DIVAnd 二維變分插值與 CPME 誤差計算。
+# 讀取 process_ctd_cnv.py 產生的網格與觀測點，對所有選定之 CTD 參數執行 DIVAnd 二維變分插值與 CPME 誤差計算。
 
 using Pkg
 using DIVAnd

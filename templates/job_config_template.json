@@ -42,7 +42,6 @@
   "ts_season_overlay": "both",
   "ts_upstream_envelope": true,
   "ts_upstream_ref_csv": "<選填: 上游水團參考 CSV 路徑，預設 references/ne_taiwan_upstream_summer_ts.csv>",
-  "enable_spiciness_panel": true,
   "custom_bm": {
     "temperature": [28.0, 14.0, 1.0, 0.25],
     "salinity": [35.0, 33.5, 0.2, 0.05],

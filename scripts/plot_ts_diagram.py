@@ -2,9 +2,9 @@
 # -*- coding: utf-8 -*-
 """
 plot_ts_diagram.py
-T-S (Temperature-Salinity) + Isopycnal Spiciness (pi) Diagram plotting script (Pure Python + Matplotlib).
+T-S (Temperature-Salinity) Diagram plotting script (Pure Python + Matplotlib).
 Reads ctd_1m_profiles.csv + resolved_config.json (or job_config.json) and outputs ts_diagram.png.
-Uses only numpy, pandas, scipy, matplotlib (with optional gsw/cmocean if installed).
+Uses only numpy, pandas, matplotlib (with optional gsw/cmocean if installed).
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ except ImportError:
     read_geotiff_grid = None  # type: ignore
 
 # ---------------------------------------------------------------------------
-# Pure-NumPy UNESCO EOS-80 Potential Density (sigma_theta) & Flament Spiciness
+# Pure-NumPy UNESCO EOS-80 Potential Density (sigma_theta)
 # ---------------------------------------------------------------------------
 
 def _adiabatic_lapse_rate(s: np.ndarray, t: np.ndarray, p: np.ndarray) -> np.ndarray:
@@ -103,35 +103,14 @@ def unesco_sigma0(s: np.ndarray, t: np.ndarray, p: np.ndarray | float = 0.0) -> 
     return rho0 - 1000.0
 
 
-def flament_spiciness(s: np.ndarray, t: np.ndarray) -> np.ndarray:
-    """Flament (2002) isopycnal spiciness pi (kg/m^3) at p=0."""
-    s = np.asarray(s, dtype=float)
-    t = np.asarray(t, dtype=float)
-    ds = s - 35.0
-    b = np.array([
-        [0.0, 7.7442e-1, -5.85e-3, -9.84e-4, -2.06e-4],
-        [5.1655e-2, 2.034e-3, -2.742e-4, -8.5e-6, 1.36e-5],
-        [6.64783e-3, -2.4681e-4, -1.428e-5, 3.337e-5, 7.894e-6],
-        [-5.4023e-5, 7.326e-6, 7.0036e-6, -3.0412e-6, -1.0853e-6],
-        [3.949e-7, -3.029e-8, -3.8209e-7, 1.0012e-7, 4.7133e-8],
-        [-6.36e-10, -1.309e-9, 6.048e-9, -1.1409e-9, -6.676e-10],
-    ])
-    sp = np.zeros_like(s, dtype=float)
-    for i in range(6):
-        ti = t**i
-        for j in range(5):
-            sp += b[i, j] * ti * (ds**j)
-    return sp
-
-
-def compute_sigma_and_spice(
+def compute_sigma_theta(
     salinity: np.ndarray,
     temperature: np.ndarray,
     pressure: np.ndarray | float = 0.0,
     lon: float = 122.0,
     lat: float = 25.0,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Compute sigma_theta and spiciness using TEOS-10 (gsw) if available, else UNESCO/Flament."""
+) -> np.ndarray:
+    """Compute sigma_theta using TEOS-10 (gsw) if available, else UNESCO EOS-80."""
     s = np.asarray(salinity, dtype=float)
     t = np.asarray(temperature, dtype=float)
     p = np.asarray(pressure, dtype=float)
@@ -140,9 +119,9 @@ def compute_sigma_and_spice(
 
         sa = gsw.SA_from_SP(s, p, lon, lat)
         ct = gsw.CT_from_t(sa, t, p)
-        return np.asarray(gsw.sigma0(sa, ct), dtype=float), np.asarray(gsw.spiciness0(sa, ct), dtype=float)
+        return np.asarray(gsw.sigma0(sa, ct), dtype=float)
     except ImportError:
-        return unesco_sigma0(s, t, p), flament_spiciness(s, t)
+        return unesco_sigma0(s, t, p)
 
 
 # ---------------------------------------------------------------------------
@@ -198,7 +177,7 @@ def _hue_palette(n: int) -> list[str]:
 
 
 def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
-    """Build per-water-mass T-S and spiciness envelopes from upstream reference CSV."""
+    """Build per-water-mass T-S envelopes from upstream reference CSV."""
     if not ref_path.is_file():
         print(f"[T-S] 找不到上游水團參考檔，略過包絡線圖層: {ref_path}", flush=True)
         return None
@@ -237,7 +216,7 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
         print(f"[T-S] 上游水團參考檔無有效資料，略過包絡線圖層: {ref_path}", flush=True)
         return None
 
-    ref_df["sigma_theta"], ref_df["spice"] = compute_sigma_and_spice(
+    ref_df["sigma_theta"] = compute_sigma_theta(
         ref_df["salinity"].to_numpy(),
         ref_df["temperature"].to_numpy(),
         ref_df["depth"].to_numpy(),
@@ -246,7 +225,6 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
 
     stats_list: list[pd.DataFrame] = []
     ts_poly_list: list[pd.DataFrame] = []
-    sp_poly_list: list[pd.DataFrame] = []
 
     for wm in ref_df["water_mass"].unique():
         sub_wm = ref_df[ref_df["water_mass"] == wm]
@@ -262,7 +240,7 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
         interp_frames: list[pd.DataFrame] = []
         for _, sub_df in sub_wm.groupby("station_id"):
             sub_u = (
-                sub_df.groupby("sigma_theta", as_index=False)[["salinity", "temperature", "spice"]]
+                sub_df.groupby("sigma_theta", as_index=False)[["salinity", "temperature"]]
                 .mean()
                 .sort_values("sigma_theta")
             )
@@ -273,12 +251,11 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
                 "sigma_theta": sig_grid,
                 "salinity": np.interp(sig_grid, sx, sub_u["salinity"].to_numpy(), left=np.nan, right=np.nan),
                 "temperature": np.interp(sig_grid, sx, sub_u["temperature"].to_numpy(), left=np.nan, right=np.nan),
-                "spice": np.interp(sig_grid, sx, sub_u["spice"].to_numpy(), left=np.nan, right=np.nan),
             }))
 
         if not interp_frames:
             continue
-        interp_all = pd.concat(interp_frames, ignore_index=True).dropna(subset=["salinity", "temperature", "spice"])
+        interp_all = pd.concat(interp_frames, ignore_index=True).dropna(subset=["salinity", "temperature"])
         if len(interp_all) < 4:
             continue
 
@@ -292,12 +269,10 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
                 "T_min": float(grp.loc[idx_min, "temperature"]),
                 "S_max": float(grp.loc[idx_max, "salinity"]),
                 "T_max": float(grp.loc[idx_max, "temperature"]),
-                "pi_min": float(grp["spice"].min()),
-                "pi_max": float(grp["spice"].max()),
             })
         env_stats = pd.DataFrame(rows_env).sort_values("sigma_theta").reset_index(drop=True)
         sg_arr = env_stats["sigma_theta"].to_numpy()
-        for col in ("S_min", "T_min", "S_max", "T_max", "pi_min", "pi_max"):
+        for col in ("S_min", "T_min", "S_max", "T_max"):
             env_stats[col] = _ksmooth_normal(sg_arr, env_stats[col].to_numpy(), bw=0.12)
         env_stats["water_mass"] = wm
 
@@ -307,11 +282,6 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
             "salinity": np.concatenate([env_stats["S_min"].to_numpy(), env_stats["S_max"].to_numpy()[::-1]]),
             "temperature": np.concatenate([env_stats["T_min"].to_numpy(), env_stats["T_max"].to_numpy()[::-1]]),
         }))
-        sp_poly_list.append(pd.DataFrame({
-            "water_mass": wm,
-            "spice": np.concatenate([env_stats["pi_min"].to_numpy(), env_stats["pi_max"].to_numpy()[::-1]]),
-            "sigma_theta": np.concatenate([env_stats["sigma_theta"].to_numpy(), env_stats["sigma_theta"].to_numpy()[::-1]]),
-        }))
 
     if not stats_list:
         return None
@@ -320,84 +290,41 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
     return {
         "stats": pd.concat(stats_list, ignore_index=True),
         "ts_polygons": pd.concat(ts_poly_list, ignore_index=True),
-        "sp_polygons": pd.concat(sp_poly_list, ignore_index=True),
         "points": ref_pts.reset_index(drop=True),
     }
 
 
-def compute_multi_wm_metrics(df: pd.DataFrame, env_stats: pd.DataFrame) -> pd.DataFrame:
-    """Compute per-station envelope hit percentages and Kuroshio dS / dPi offsets."""
-    wms = list(env_stats["water_mass"].unique())
-    stations = sorted(df["Station_Cast"].unique())
-    out_rows: list[dict[str, Any]] = []
-
-    for stn in stations:
-        sub_stn = df[df["Station_Cast"] == stn]
-        sub_deep = sub_stn[(sub_stn["Depth"] >= 50.0) | (sub_stn["sigma_theta"] >= 23.0)]
-        wm_hits: dict[str, float] = {}
-        kuro_ds = np.nan
-        kuro_dpi = np.nan
-
-        for wm in wms:
-            ewm = env_stats[env_stats["water_mass"] == wm].sort_values("sigma_theta")
-            eval_pts = sub_deep if (wm in {"Kuroshio", "SCSW"} and len(sub_deep) > 0) else sub_stn
-            sig_min = float(ewm["sigma_theta"].min())
-            sig_max = float(ewm["sigma_theta"].max())
-            eval_pts = eval_pts[(eval_pts["sigma_theta"] >= sig_min) & (eval_pts["sigma_theta"] <= sig_max)]
-            if len(eval_pts) == 0:
-                wm_hits[wm] = np.nan
-                continue
-
-            esig = ewm["sigma_theta"].to_numpy()
-            s_lo = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["S_min"].to_numpy())
-            s_hi = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["S_max"].to_numpy())
-            sal = eval_pts["salinity"].to_numpy()
-            in_env = (sal >= s_lo) & (sal <= s_hi)
-            wm_hits[wm] = float(np.round(100.0 * np.mean(in_env)))
-
-            if wm == "Kuroshio":
-                ds = np.where(sal < s_lo, sal - s_lo, np.where(sal > s_hi, sal - s_hi, 0.0))
-                pi_lo = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["pi_min"].to_numpy())
-                pi_hi = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["pi_max"].to_numpy())
-                sp = eval_pts["spice"].to_numpy()
-                dpi = np.where(sp < pi_lo, sp - pi_lo, np.where(sp > pi_hi, sp - pi_hi, 0.0))
-                kuro_ds = float(np.nanmean(ds))
-                kuro_dpi = float(np.nanmean(dpi))
-
-        scsw_hit = np.nan
-        scsw_label = "TSWW"
-        for cand_wm in ("TSW", "SCSW", "TSWW"):
-            if cand_wm in wm_hits:
-                scsw_hit = wm_hits[cand_wm]
-                scsw_label = cand_wm
-                break
-
-        cdw_hit = np.nan
-        for cand_wm in ("CDW", "CCW_CDW"):
-            if cand_wm in wm_hits:
-                cdw_hit = wm_hits[cand_wm]
-                break
-
-        out_rows.append({
-            "Station_Cast": stn,
-            "kuro_hit": wm_hits.get("Kuroshio", np.nan),
-            "scsw_hit": scsw_hit,
-            "scsw_label": scsw_label,
-            "cdw_hit": cdw_hit,
-            "kuro_ds": kuro_ds,
-            "kuro_dpi": kuro_dpi,
-        })
-
-    return pd.DataFrame(out_rows)
+def _station_color_map(casts: list[str]) -> dict[str, str]:
+    """Assign each station a maximally contrasting qualitative color (alternating hues)."""
+    palette = [
+        "#D62728",  # Crimson Red
+        "#1F77B4",  # Royal Blue
+        "#009E73",  # Emerald Teal-Green
+        "#E67E22",  # Vivid Orange
+        "#7B2CBF",  # Deep Purple
+        "#8C564B",  # Warm Brown
+        "#E377C2",  # Magenta
+        "#17BECF",  # Cyan
+        "#BCBD22",  # Olive
+        "#34495E",  # Charcoal Slate
+    ]
+    return {cast: palette[i % len(palette)] for i, cast in enumerate(casts)}
 
 
-def _get_depth_cmap():
-    try:
-        import cmocean  # type: ignore
-
-        return cmocean.cm.deep
-    except ImportError:
-        return plt.get_cmap("viridis_r")
+def _build_display_labels(cast_values: pd.Series) -> dict[str, str]:
+    """Map Station_Cast to Station name when each station appears once, else keep Station_Cast."""
+    unique_casts = [str(c) for c in cast_values.dropna().unique()]
+    base_map: dict[str, str] = {}
+    base_counts: dict[str, int] = {}
+    for sc in unique_casts:
+        if "-" in sc:
+            base, suffix = sc.rsplit("-", 1)
+            st_base = base if (base and suffix.isdigit()) else sc
+        else:
+            st_base = sc
+        base_map[sc] = st_base
+        base_counts[st_base] = base_counts.get(st_base, 0) + 1
+    return {sc: (base_map[sc] if base_counts[base_map[sc]] == 1 else sc) for sc in unique_casts}
 
 
 def _extract_station_coords(out_dir: Path, raw_df: pd.DataFrame, cast_col: str) -> pd.DataFrame | None:
@@ -480,6 +407,7 @@ def _draw_inset_map(
     ax_parent: plt.Axes,
     out_dir: Path,
     stn_coords: pd.DataFrame,
+    stn_colors: dict[str, str],
     upstream_env: dict[str, Any] | None,
     wm_palette: dict[str, str],
     bathy_tif: str | None,
@@ -531,16 +459,42 @@ def _draw_inset_map(
 
     stn_ord = stn_coords.sort_values("lon")
     ax_in.plot(stn_ord["lon"], stn_ord["lat"], color="#0f172a", linewidth=0.9, zorder=4)
+    diamond_cols = [stn_colors.get(str(sc), "#fbbf24") for sc in stn_ord["Station_Cast"]]
     ax_in.scatter(
         stn_ord["lon"],
         stn_ord["lat"],
         marker="D",
-        s=18,
-        facecolor="#fbbf24",
-        edgecolor="#0f172a",
-        linewidth=0.6,
+        s=24,
+        c=diamond_cols,
+        edgecolor="#1a1a1a",
+        linewidth=0.7,
         zorder=5,
     )
+
+    halo_in = [pe.withStroke(linewidth=1.8, foreground="white")]
+    x_span_in = max(map_xlim[1] - map_xlim[0], 1e-6)
+    y_span_in = max(map_ylim[1] - map_ylim[0], 1e-6)
+    for _, r in stn_ord.iterrows():
+        lbl_txt = str(r.get("Display_Label") or r["Station_Cast"])
+        lon_v = float(r["lon"])
+        lat_v = float(r["lat"])
+        dx_pt = -3.5 if lon_v > map_xlim[1] - 0.08 * x_span_in else 3.0
+        dy_pt = -4.0 if lat_v > map_ylim[1] - 0.05 * y_span_in else 3.5
+        ha_in = "right" if dx_pt < 0 else "left"
+        va_in = "top" if dy_pt < 0 else "bottom"
+        ax_in.annotate(
+            lbl_txt,
+            xy=(lon_v, lat_v),
+            xytext=(dx_pt, dy_pt),
+            textcoords="offset points",
+            ha=ha_in,
+            va=va_in,
+            fontsize=7.2,
+            fontweight="bold",
+            color="#0f172a",
+            path_effects=halo_in,
+            zorder=6,
+        )
 
     ax_in.set_xlim(map_xlim)
     ax_in.set_ylim(map_ylim)
@@ -558,66 +512,11 @@ def _draw_inset_map(
         sp.set_color("#475569")
 
 
-def _place_station_labels(ax: plt.Axes, stn_df: pd.DataFrame, xlim: tuple[float, float], ylim: tuple[float, float]) -> None:
-    """Place surface station labels with simple repulsive offset to prevent overlaps."""
-    halo = [pe.withStroke(linewidth=2.2, foreground="white")]
-    x_span = max(xlim[1] - xlim[0], 1e-6)
-    y_span = max(ylim[1] - ylim[0], 1e-6)
-    placed: list[tuple[float, float]] = []
 
-    pts = stn_df.sort_values("salinity").reset_index(drop=True)
-    for idx, row in pts.iterrows():
-        sx = float(row["salinity"])
-        ty = float(row["temperature"])
-        lbl = str(row["Station_Cast"])
-
-        # Candidate offsets in normalized (dx, dy) axes units
-        candidates = [
-            (0.0, 0.04),
-            (-0.04, 0.04),
-            (0.04, 0.04),
-            (0.0, -0.05),
-            (-0.05, -0.04),
-            (0.05, -0.04),
-            (-0.06, 0.02),
-            (0.06, 0.02),
-        ]
-        best_xy = (sx, ty + 0.04 * y_span)
-        best_score = -1.0
-        for dx_n, dy_n in candidates:
-            cx = sx + dx_n * x_span
-            cy = ty + dy_n * y_span
-            if not (xlim[0] + 0.03 * x_span <= cx <= xlim[1] - 0.03 * x_span):
-                continue
-            if not (ylim[0] + 0.03 * y_span <= cy <= ylim[1] - 0.03 * y_span):
-                continue
-            if not placed:
-                best_xy = (cx, cy)
-                break
-            min_d = min(math.hypot((cx - px) / x_span, (cy - py) / y_span) for px, py in placed)
-            if min_d > best_score:
-                best_score = min_d
-                best_xy = (cx, cy)
-
-        placed.append(best_xy)
-        ax.annotate(
-            lbl,
-            xy=(sx, ty),
-            xytext=best_xy,
-            ha="center",
-            va="center",
-            fontsize=8.2,
-            fontweight="bold",
-            color="#0f172a",
-            bbox=dict(boxstyle="round,pad=0.16", facecolor="white", edgecolor="#64748b", linewidth=0.5, alpha=0.92),
-            arrowprops=dict(arrowstyle="-", color="#475569", lw=0.6, shrinkA=2, shrinkB=2),
-            path_effects=halo,
-            zorder=8,
-        )
 
 
 def run_plot_ts_diagram(config_path: str | Path) -> str | None:
-    """Main entry point: render T-S (and optional Spiciness) diagram to ts_diagram.png."""
+    """Main entry point: render single-panel T-S diagram to ts_diagram.png."""
     plt.rcParams.update({
         "font.family": "sans-serif",
         "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica", "Liberation Sans"],
@@ -662,20 +561,13 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
         print("[T-S] 有效溫鹽觀測點不足 (< 2)，安全略過 T-S 圖繪製。", flush=True)
         return None
 
-    df["sigma_theta"], df["spice"] = compute_sigma_and_spice(
-        df["salinity"].to_numpy(),
-        df["temperature"].to_numpy(),
-        df["Depth"].to_numpy(),
-    )
     df = df.sort_values(["Station_Cast", "Depth"]).reset_index(drop=True)
 
     ts_water_masses = str(cfg.get("ts_water_masses") or "ne_taiwan_kuroshio").strip().lower()
     ts_season_overlay = str(cfg.get("ts_season_overlay") or "both").strip().lower()
     ts_upstream_envelope = _is_truthy(cfg.get("ts_upstream_envelope"), default=(ts_water_masses == "ne_taiwan_kuroshio"))
-    enable_spiciness_panel = _is_truthy(cfg.get("enable_spiciness_panel"), default=True)
 
     upstream_env: dict[str, Any] | None = None
-    env_metrics: pd.DataFrame | None = None
     if ts_upstream_envelope:
         ref_path = _resolve_upstream_ref_path(cfg)
         upstream_env = build_upstream_envelopes(ref_path)
@@ -684,13 +576,11 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             wms_present = set(upstream_env["stats"]["water_mass"].unique())
             if np.isfinite(obs_s_min) and obs_s_min >= 33.2 and (wms_present & {"CDW", "CCW_CDW"}):
                 print(f"[T-S] 觀測最低鹽度 {obs_s_min:.2f} >= 33.20 psu，自動略過 CDW/CCW 低鹽羽流包絡線。", flush=True)
-                for key in ("stats", "ts_polygons", "sp_polygons", "points"):
+                for key in ("stats", "ts_polygons", "points"):
                     sub = upstream_env.get(key)
                     if sub is not None and len(sub) > 0:
                         upstream_env[key] = sub[~sub["water_mass"].isin(["CDW", "CCW_CDW"])].reset_index(drop=True)
-            if len(upstream_env["stats"]) > 0:
-                env_metrics = compute_multi_wm_metrics(df, upstream_env["stats"])
-            else:
+            if len(upstream_env["stats"]) == 0:
                 upstream_env = None
 
     wm_palette: dict[str, str] = {
@@ -732,7 +622,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     s_grid = np.linspace(xlim_use[0] - 0.1, xlim_use[1] + 0.1, 160)
     t_grid = np.linspace(ylim_use[0] - 1.0, ylim_use[1] + 1.0, 160)
     ss, tt = np.meshgrid(s_grid, t_grid)
-    sig_grid, _ = compute_sigma_and_spice(ss, tt, 0.0)
+    sig_grid = compute_sigma_theta(ss, tt, 0.0)
     sig_min, sig_max = float(np.nanmin(sig_grid)), float(np.nanmax(sig_grid))
 
     reg_start = math.floor(sig_min * 2.0) / 2.0
@@ -742,7 +632,9 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     key_breaks_in = [kb for kb in key_breaks if sig_min <= kb <= sig_max]
     reg_breaks = [round(float(rb), 4) for rb in reg_breaks if not any(abs(rb - kb) < 1e-6 for kb in key_breaks_in)]
 
+    disp_label_map = _build_display_labels(df["Station_Cast"])
     stn_labels = df.sort_values("Depth").groupby("Station_Cast", as_index=False).first()
+    stn_labels["Display_Label"] = stn_labels["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
 
     # Titles & subtitle
     raw_ts_title = str(cfg.get("ts_plot_title") or "").strip()
@@ -750,9 +642,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     if raw_ts_title:
         plot_title = raw_ts_title
     elif raw_plot_title:
-        plot_title = f"{raw_plot_title} — T-S & Spiciness"
-    elif enable_spiciness_panel:
-        plot_title = "T-S & Spiciness Diagram"
+        plot_title = f"{raw_plot_title} — T-S Diagram"
     else:
         plot_title = "T-S Diagram"
 
@@ -770,27 +660,8 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     d_lo, d_hi = int(round(df["Depth"].min())), int(round(df["Depth"].max()))
     subtitle_txt = (f"{clim_label}  |  " if clim_label else "") + f"{n_casts} casts ({d_lo}-{d_hi} m)"
 
-    if env_metrics is not None and len(env_metrics) > 0:
-        metric_lines: list[str] = []
-        for _, r in env_metrics.iterrows():
-            parts: list[str] = []
-            if np.isfinite(r["kuro_hit"]):
-                parts.append(f"KU={int(round(r['kuro_hit']))}% (dS={r['kuro_ds']:+.2f}, dPi={r['kuro_dpi']:+.2f})")
-            if np.isfinite(r["scsw_hit"]):
-                parts.append(f"{r['scsw_label']}={int(round(r['scsw_hit']))}%")
-            if np.isfinite(r["cdw_hit"]):
-                parts.append(f"CDW={int(round(r['cdw_hit']))}%")
-            metric_lines.append(f"{r['Station_Cast']} [{', '.join(parts)}]")
-        print(f"[T-S] Upstream Env. Hit Summary -> {' | '.join(metric_lines)}", flush=True)
-
-    # Create figure
-    if enable_spiciness_panel:
-        fig, (ax_ts, ax_sp) = plt.subplots(
-            1, 2, figsize=(13.6, 6.4), dpi=300, gridspec_kw={"width_ratios": [1.18, 1.0]}
-        )
-    else:
-        fig, ax_ts = plt.subplots(1, 1, figsize=(9.6, 6.8), dpi=300)
-        ax_sp = None
+    # Create single-panel figure
+    fig, ax_ts = plt.subplots(1, 1, figsize=(9.6, 6.4), dpi=300)
 
     # =========================================================================
     # Panel A: T-S Diagram
@@ -829,22 +700,34 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             txt.set_fontweight("bold")
             txt.set_path_effects(halo_iso)
 
-    for _, grp in df.groupby("Station_Cast"):
-        ax_ts.plot(grp["salinity"], grp["temperature"], color="#595959", linewidth=0.75, alpha=0.6, zorder=3)
-
-    depth_cmap = _get_depth_cmap()
-    sc = ax_ts.scatter(
-        df["salinity"],
-        df["temperature"],
-        c=df["Depth"],
-        cmap=depth_cmap,
-        s=18,
-        alpha=0.92,
-        edgecolors="none",
-        zorder=4,
-    )
-
-    _place_station_labels(ax_ts, stn_labels, xlim_use, ylim_use)
+    stn_list = sorted(df["Station_Cast"].unique())
+    stn_colors = _station_color_map(stn_list)
+    stn_handles: list[Any] = []
+    for stn_name in stn_list:
+        grp = df[df["Station_Cast"] == stn_name]
+        col = stn_colors[stn_name]
+        disp_lbl = disp_label_map.get(stn_name, stn_name)
+        (line_h,) = ax_ts.plot(
+            grp["salinity"],
+            grp["temperature"],
+            color=col,
+            linewidth=2.2,
+            alpha=0.92,
+            label=disp_lbl,
+            zorder=4,
+        )
+        stn_handles.append(line_h)
+        surf = stn_labels[stn_labels["Station_Cast"] == stn_name]
+        if len(surf) > 0:
+            ax_ts.scatter(
+                surf["salinity"],
+                surf["temperature"],
+                color=col,
+                s=30,
+                edgecolor="white",
+                linewidth=0.6,
+                zorder=5,
+            )
 
     ax_ts.set_xlim(xlim_use)
     ax_ts.set_ylim(ylim_use)
@@ -856,22 +739,33 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
         sp.set_linewidth(0.9)
         sp.set_color("#1a1a1a")
 
-    cb = fig.colorbar(sc, ax=ax_ts, fraction=0.036, pad=0.025, aspect=26)
-    cb.ax.invert_yaxis()
-    cb.set_label("Depth (m)", fontweight="bold", fontsize=9.5)
-    cb.ax.tick_params(labelsize=8.5, direction="out", length=3, width=0.7)
-    cb.outline.set_linewidth(0.8)
+    leg_stn = ax_ts.legend(
+        handles=stn_handles,
+        title="Stations",
+        bbox_to_anchor=(1.02, 1.0),
+        loc="upper left",
+        borderaxespad=0.0,
+        fontsize=8.5,
+        title_fontsize=9.0,
+        frameon=True,
+        facecolor="white",
+        framealpha=0.95,
+        edgecolor="#cbd5e1",
+    )
+    ax_ts.add_artist(leg_stn)
 
     if env_handles:
         ax_ts.legend(
             handles=env_handles,
             title="Upstream Ref.",
-            loc="upper right",
-            fontsize=7.8,
-            title_fontsize=8.2,
+            bbox_to_anchor=(1.02, 0.66),
+            loc="upper left",
+            borderaxespad=0.0,
+            fontsize=8.0,
+            title_fontsize=8.5,
             frameon=True,
             facecolor="white",
-            framealpha=0.9,
+            framealpha=0.95,
             edgecolor="#cbd5e1",
         )
 
@@ -883,114 +777,12 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             bathy_tif = str(cached_tifs[0])
     stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
     if stn_coords is not None and len(stn_coords) > 0:
-        _draw_inset_map(ax_ts, out_dir, stn_coords, upstream_env, wm_palette, bathy_tif)
+        stn_coords["Display_Label"] = stn_coords["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
+        _draw_inset_map(ax_ts, out_dir, stn_coords, stn_colors, upstream_env, wm_palette, bathy_tif)
 
-    # =========================================================================
-    # Panel B: Isopycnal Spiciness (pi vs. sigma_theta)
-    # =========================================================================
-    if enable_spiciness_panel and ax_sp is not None:
-        ax_ts.set_title("(a) T-S Diagram & Upstream Envelopes", loc="left", fontweight="bold", fontsize=11.5, pad=8)
-
-        stn_palette: dict[str, str] = {
-            "N1-1": "#e11d48",
-            "N2-1": "#f97316",
-            "N3-1": "#ca8a04",
-            "N4-1": "#0284c7",
-            "N5-1": "#1e3a8a",
-        }
-        extra_stns = [s for s in sorted(df["Station_Cast"].unique()) if s not in stn_palette]
-        for s_name, col in zip(extra_stns, _hue_palette(len(extra_stns))):
-            stn_palette[s_name] = col
-
-        stn_leg_labels: dict[str, str] = {s: s for s in sorted(df["Station_Cast"].unique())}
-        if env_metrics is not None and len(env_metrics) > 0:
-            for _, r in env_metrics.iterrows():
-                scast = str(r["Station_Cast"])
-                if np.isfinite(r["kuro_dpi"]):
-                    tsw_part = f", {r['scsw_label']} {int(round(r['scsw_hit']))}%" if np.isfinite(r["scsw_hit"]) else ""
-                    stn_leg_labels[scast] = f"{scast} (KU {int(round(r['kuro_hit']))}%{tsw_part}, Δπ {r['kuro_dpi']:+.2f})"
-                elif np.isfinite(r["cdw_hit"]) or np.isfinite(r["scsw_hit"]):
-                    val_str = f"{int(round(r['scsw_hit']))}%" if np.isfinite(r["scsw_hit"]) else "-%"
-                    stn_leg_labels[scast] = f"{scast} ({r['scsw_label']} {val_str})"
-
-        sp_min, sp_max = float(df["spice"].min()), float(df["spice"].max())
-        if upstream_env is not None and len(upstream_env["sp_polygons"]) > 0:
-            env_sp_min = float(upstream_env["sp_polygons"]["spice"].min())
-            env_sp_max = float(upstream_env["sp_polygons"]["spice"].max())
-            sp_min = min(sp_min, max(env_sp_min, sp_min - 1.2))
-            sp_max = max(sp_max, env_sp_max)
-        sp_xlim = (sp_min - 0.3, sp_max + 0.3)
-        sig_ylim = (float(df["sigma_theta"].max()) + 0.3, float(df["sigma_theta"].min()) - 0.3)
-
-        if upstream_env is not None and len(upstream_env["sp_polygons"]) > 0:
-            poly_sp = upstream_env["sp_polygons"]
-            for wm in wm_palette:
-                sub_p = poly_sp[poly_sp["water_mass"] == wm]
-                if len(sub_p) == 0:
-                    continue
-                col = wm_palette[wm]
-                patch = Polygon(
-                    np.column_stack([sub_p["spice"].to_numpy(), sub_p["sigma_theta"].to_numpy()]),
-                    closed=True,
-                    facecolor=matplotlib.colors.to_rgba(col, alpha=0.16),
-                    edgecolor=matplotlib.colors.to_rgba(col, alpha=0.65),
-                    linewidth=0.8,
-                    zorder=1,
-                )
-                ax_sp.add_patch(patch)
-
-        for kb in key_breaks:
-            if sig_ylim[1] <= kb <= sig_ylim[0]:
-                ax_sp.axhline(kb, color="#64748b", linestyle="--", linewidth=0.8, zorder=2)
-                ax_sp.text(
-                    sp_xlim[0] + 0.08, kb - 0.06, f"σθ = {kb:.1f}",
-                    ha="left", va="bottom", fontsize=7.8, color="#475569", zorder=2.5,
-                )
-
-        for stn_name in sorted(df["Station_Cast"].unique()):
-            grp = df[df["Station_Cast"] == stn_name]
-            col = stn_palette.get(stn_name, "#334155")
-            ax_sp.plot(
-                grp["spice"],
-                grp["sigma_theta"],
-                color=col,
-                linewidth=1.5,
-                alpha=0.92,
-                label=stn_leg_labels.get(stn_name, stn_name),
-                zorder=3,
-            )
-            surf = stn_labels[stn_labels["Station_Cast"] == stn_name]
-            if len(surf) > 0:
-                ax_sp.scatter(surf["spice"], surf["sigma_theta"], color=col, s=26, zorder=4)
-
-        ax_sp.set_xlim(sp_xlim)
-        ax_sp.set_ylim(sig_ylim)
-        ax_sp.set_title(r"(b) Isopycnal Spiciness ($\pi$) vs. $\sigma_\theta$", loc="left", fontweight="bold", fontsize=11.5, pad=8)
-        ax_sp.set_xlabel(r"Isopycnal Spiciness $\pi$ (kg/m³)", fontweight="bold", fontsize=11)
-        ax_sp.set_ylabel(r"Potential Density Anomaly $\sigma_\theta$ (kg/m³)", fontweight="bold", fontsize=11)
-        ax_sp.grid(True, linestyle=":", linewidth=0.45, color="#cbd5e1", alpha=0.6, zorder=0)
-        ax_sp.tick_params(axis="both", direction="out", length=4, width=0.8, labelsize=9.5, colors="#1a1a1a")
-        for sp in ax_sp.spines.values():
-            sp.set_linewidth(0.9)
-            sp.set_color("#1a1a1a")
-
-        ax_sp.legend(
-            title="Stations (≥50 m / σθ≥23)",
-            loc="lower right",
-            fontsize=7.6,
-            title_fontsize=8.0,
-            frameon=True,
-            facecolor="white",
-            framealpha=0.92,
-            edgecolor="#cbd5e1",
-        )
-
-        fig.suptitle(plot_title, fontweight="bold", fontsize=13.5, y=0.98)
-        fig.text(0.5, 0.925, subtitle_txt, ha="center", va="top", fontsize=9.5, color="#475569")
-        fig.tight_layout(rect=[0.0, 0.0, 1.0, 0.90])
-    else:
-        ax_ts.set_title(f"{plot_title}\n{subtitle_txt}", fontweight="bold", fontsize=12.0, pad=10)
-        fig.tight_layout()
+    fig.suptitle(plot_title, fontweight="bold", fontsize=13.5, y=0.975)
+    fig.text(0.5, 0.922, subtitle_txt, ha="center", va="top", fontsize=9.5, color="#475569")
+    fig.tight_layout(rect=[0.0, 0.0, 1.0, 0.895])
 
     out_file = out_dir / "ts_diagram.png"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1001,7 +793,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Plot T-S & Isopycnal Spiciness diagram in pure Python.")
+    parser = argparse.ArgumentParser(description="Plot T-S diagram in pure Python.")
     parser.add_argument("--config", required=True, help="Path to job_config.json")
     args = parser.parse_args()
     run_plot_ts_diagram(args.config)
