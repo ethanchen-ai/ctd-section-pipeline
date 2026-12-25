@@ -463,6 +463,86 @@ class TestPlotSmoke(unittest.TestCase):
             self.assertTrue(ts_png.is_file())
             self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
 
+    def test_plot_ts_diagram_upstream_auto_guard(self):
+        import plot_ts_diagram  # noqa: E402
+
+        _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
+
+        def _write_station_summary(date_str: str, lat: float, lon: float) -> None:
+            with (self.out_dir / "station_summary.csv").open("w", newline="", encoding="utf-8") as f:
+                w = csv.writer(f)
+                w.writerow(["Station_Cast", "Station", "Cast", "Date", "Start_Time", "Latitude", "Longitude", "Bottom_Depth", "Max_Cast_Depth", "X_Coord", "Label"])
+                w.writerow(["1-1", 1, 1, date_str, "0800", lat, lon, 120.0, 90.0, lon, "St.1"])
+                w.writerow(["2-1", 2, 1, date_str, "1000", lat + 0.1, lon + 0.2, 200.0, 150.0, lon + 0.2, "St.2"])
+
+        cfg_auto = self.out_dir / "job_ts_auto_guard.json"
+        cfg_auto.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_water_masses": "ne_taiwan_kuroshio",
+            }),
+            encoding="utf-8",
+        )
+        cfg_force = self.out_dir / "job_ts_force_override.json"
+        cfg_force.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_water_masses": "ne_taiwan_kuroshio",
+                "ts_upstream_envelope": True,
+            }),
+            encoding="utf-8",
+        )
+        ts_png = self.out_dir / "ts_diagram.png"
+
+        with mock.patch.object(plot_ts_diagram, "download_etopo_erddap", side_effect=RuntimeError("offline unit test")):
+            # (a) NE Taiwan + Jul -> keeps default upstream envelope enabled
+            _write_station_summary("2025-07-15", 25.2, 121.8)
+            with mock.patch.object(
+                plot_ts_diagram, "build_upstream_envelopes", wraps=plot_ts_diagram.build_upstream_envelopes
+            ) as spy_build:
+                out_a = _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_auto)
+                spy_build.assert_called_once()
+                self.assertNotIn("自動略過預設上游水團包絡線", out_a)
+                self.assertTrue(ts_png.is_file())
+                self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+            # (b) NE Taiwan + Nov -> auto-disables default upstream envelope
+            ts_png.unlink()
+            _write_station_summary("2025/11/15", 25.2, 121.8)
+            with mock.patch.object(
+                plot_ts_diagram, "build_upstream_envelopes", wraps=plot_ts_diagram.build_upstream_envelopes
+            ) as spy_build:
+                out_b = _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_auto)
+                spy_build.assert_not_called()
+                self.assertIn("自動略過預設上游水團包絡線", out_b)
+                self.assertTrue(ts_png.is_file())
+                self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+            # (c) Outside region (18.0N, 115.0E) + Jul -> auto-disables default upstream envelope
+            ts_png.unlink()
+            _write_station_summary("2025-07-15", 18.0, 115.0)
+            with mock.patch.object(
+                plot_ts_diagram, "build_upstream_envelopes", wraps=plot_ts_diagram.build_upstream_envelopes
+            ) as spy_build:
+                out_c = _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_auto)
+                spy_build.assert_not_called()
+                self.assertIn("自動略過預設上游水團包絡線", out_c)
+                self.assertTrue(ts_png.is_file())
+                self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+            # (d) Explicit ts_upstream_envelope: true overrides auto-guard
+            ts_png.unlink()
+            with mock.patch.object(
+                plot_ts_diagram, "build_upstream_envelopes", wraps=plot_ts_diagram.build_upstream_envelopes
+            ) as spy_build:
+                out_d = _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_force)
+                spy_build.assert_called_once()
+                self.assertIn("仍強制套用預設上游包絡線", out_d)
+                self.assertTrue(ts_png.is_file())
+                self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
 
 if __name__ == "__main__":
     unittest.main()

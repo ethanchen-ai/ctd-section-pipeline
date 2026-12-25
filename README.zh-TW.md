@@ -140,7 +140,7 @@ python -m unittest tests.test_plot_smoke tests.test_process_ctd_cnv tests.test_r
 python -m unittest tests.test_julia_divand_smoke
 ```
 - **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
-- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.py` 產出 T–S 溫鹽圖（含多水團上游包絡線、$\sigma_\theta$ 等密度線與自動位置小地圖；完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。
+- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.py` 產出 T–S 溫鹽圖（含多水團上游包絡線、$\sigma_\theta$ 等密度線與自動位置小地圖；完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。預設上游包絡線會自動檢查測站是否位於東北台灣（`23.5–27.5°N`、`119.5–124.5°E`）與夏季（6–8 月，ODB `ctd15moa` `time_period=15`），超出範圍時自動略過，亦可透過 `ts_upstream_ref_csv` 或 `ts_upstream_envelope: true` 覆寫。
 - **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
 
 > **進階功能**：`run_divand_section.jl` 對 `par` 與 `fluorescence` 自動採用對數空間變分內插並於 `diva_diagnostics.json` 區分 `physical_violation` 與 `mild_overshoot`；`job_config.json` 支援 `bottle_list_xlsx` 於 `plot` 前自動擷取 `bottle_points.csv`；`scripts/fill_bottle_list.py --allow-partial` 支援航次尚未全數採樣完成時僅填入已存在測站。
