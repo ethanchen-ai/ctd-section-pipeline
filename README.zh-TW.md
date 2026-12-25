@@ -6,7 +6,11 @@
 [![Julia: >= 1.9](https://img.shields.io/badge/Julia-%3E%3D%201.9-purple.svg)](https://julialang.org/)
 [![Python: >= 3.8](https://img.shields.io/badge/Python-%3E%3D%203.8-brightgreen.svg)](https://www.python.org/)
 
-全海域通用之端到端海洋溫鹽深觀測儀 (CTD) 資料處理與出版級斷面圖 (ODV 配色) 繪製工作流。支援自動讀取技術人員手抄 CR Table (`.docx` 原生跨平台解析，`.doc` 支援 Windows Word COM)、批次呼叫 Sea-Bird CLI 轉檔、1 米水深網格對齊、支援載入 [GEBCO 2023](https://www.gebco.net/data_and_products/gridded_bathymetry_data/) 全球海床地形（自動下載含 NOAA ETOPO 2022 備援），並採用與 ODV 同款之 [Julia DIVAnd](docs/divand_algorithm.zh-TW.md) 進行二維變分同化分析與誤差遮罩。
+一套專為 AI Agent 與命令列設計的端到端水文管線，能將原始 Sea-Bird CTD 觀測檔與技術員手抄 CR 表自動轉為出版級海洋垂直斷面圖與 T–S 溫鹽圖。
+
+## 為什麼需要這套管線
+
+本管線讓 AI Agent 能端到端調度 Sea-Bird SBE Data Processing 標準轉檔流程，並以可重現的 Python + Julia ([`DIVAnd`](docs/divand_algorithm.zh-TW.md)) 自動化工作流取代人工操作 Ocean Data View (ODV) 進行網格內插與出圖，同時將所有原始觀測數據保留於本機運算。
 
 ---
 
@@ -127,7 +131,7 @@ python scripts/run_pipeline.py --config ./job_config.json
 執行完成後，打開 `./cruise_data/output/` 資料夾查看成果圖表：
 - **`section_ALL_combined.png`**：所有選定參數的出版級合併大圖（包含溫、鹽、螢光、溶氧等）。
 - **`section_<參數名稱>.png`**：各參數獨立的高解析度斷面圖。
-- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.py` 產出 T–S 多水團上游包絡線與等密度面辣度（$\pi$ vs. $\sigma_\theta$）雙面板圖（含自動位置小地圖；科學方法詳見 [`docs/ts_spiciness.zh-TW.md`](./docs/ts_spiciness.zh-TW.md)、完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。
+- **`ts_diagram.png`**：當資料同時具備溫度與鹽度時，自動由 `scripts/plot_ts_diagram.py` 產出 T–S 多水團上游包絡線與等密度面辣度 ($\pi$ vs. $\sigma_\theta$) 雙面板圖（含自動位置小地圖；科學方法詳見 [`docs/ts_spiciness.zh-TW.md`](./docs/ts_spiciness.zh-TW.md)、完整參數見 [`templates/job_config_template.json`](./templates/job_config_template.json)、範例端元見 [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md)）。
 - **`station_map.png`**：包含海床地形與航線測站點位的分布確認圖。
 
 > **進階功能**：`run_divand_section.jl` 對 `par` 與 `fluorescence` 自動採用對數空間變分內插並於 `diva_diagnostics.json` 區分 `physical_violation` 與 `mild_overshoot`；`job_config.json` 支援 `bottle_list_xlsx` 於 `plot` 前自動擷取 `bottle_points.csv`；`scripts/fill_bottle_list.py --allow-partial` 支援航次尚未全數採樣完成時僅填入已存在測站。

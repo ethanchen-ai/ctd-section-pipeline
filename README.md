@@ -2,7 +2,15 @@
 
 **English** | [繁體中文](./README.zh-TW.md)
 
-An agent skill and multi-runtime CLI pipeline (Python data processing & publication-quality ODV-style plotting + Julia [`DIVAnd`](docs/divand_algorithm.md) 2D variational interpolation) to convert raw Sea-Bird CTD casts (`.hex`/`.XMLCON` or `.cnv`) with technician CR Table Word metadata (`.doc`/`.docx`) into 1 m depth-binned profiles and ocean section maps.
+An agent skill and CLI pipeline that turns raw Sea-Bird CTD casts and CR Table metadata into publication-ready ocean section plots and T–S diagrams.
+
+## Why it matters
+
+It lets AI agents orchestrate Sea-Bird SBE Data Processing end-to-end and replaces manual Ocean Data View (ODV) gridding and plotting with a reproducible Python + Julia ([`DIVAnd`](docs/divand_algorithm.md)) workflow.
+
+## How it works
+
+![CTD Section Pipeline End-to-End Workflow](./docs/images/CTD-section-workflow.en.png)
 
 ## Installation
 
