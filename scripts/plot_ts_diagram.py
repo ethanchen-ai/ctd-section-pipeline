@@ -312,19 +312,15 @@ def _station_color_map(casts: list[str]) -> dict[str, str]:
 
 
 def _build_display_labels(cast_values: pd.Series) -> dict[str, str]:
-    """Map Station_Cast to Station name when each station appears once, else keep Station_Cast."""
+    """Map Station_Cast to unified St.<Station> (or St.<Station>-<Cast> if >1 cast)."""
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    from plot_style import format_station_labels
+
     unique_casts = [str(c) for c in cast_values.dropna().unique()]
-    base_map: dict[str, str] = {}
-    base_counts: dict[str, int] = {}
-    for sc in unique_casts:
-        if "-" in sc:
-            base, suffix = sc.rsplit("-", 1)
-            st_base = base if (base and suffix.isdigit()) else sc
-        else:
-            st_base = sc
-        base_map[sc] = st_base
-        base_counts[st_base] = base_counts.get(st_base, 0) + 1
-    return {sc: (base_map[sc] if base_counts[base_map[sc]] == 1 else sc) for sc in unique_casts}
+    formatted = format_station_labels(unique_casts)
+    return dict(zip(unique_casts, formatted))
 
 
 def _extract_station_coords(out_dir: Path, raw_df: pd.DataFrame, cast_col: str) -> pd.DataFrame | None:
@@ -471,17 +467,28 @@ def _draw_inset_map(
         zorder=5,
     )
 
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    from plot_style import format_degree_tick
+
     halo_in = [pe.withStroke(linewidth=1.8, foreground="white")]
     x_span_in = max(map_xlim[1] - map_xlim[0], 1e-6)
     y_span_in = max(map_ylim[1] - map_ylim[0], 1e-6)
-    for _, r in stn_ord.iterrows():
+    for idx_in, (_, r) in enumerate(stn_ord.iterrows()):
         lbl_txt = str(r.get("Display_Label") or r["Station_Cast"])
         lon_v = float(r["lon"])
         lat_v = float(r["lat"])
-        dx_pt = -3.5 if lon_v > map_xlim[1] - 0.08 * x_span_in else 3.0
-        dy_pt = -4.0 if lat_v > map_ylim[1] - 0.05 * y_span_in else 3.5
-        ha_in = "right" if dx_pt < 0 else "left"
-        va_in = "top" if dy_pt < 0 else "bottom"
+        # Alternate above/below along transect to prevent overlap between neighboring St.N1..St.N5 labels
+        above = (idx_in % 2 == 0)
+        if lat_v > map_ylim[1] - 0.10 * y_span_in:
+            above = False
+        elif lat_v < map_ylim[0] + 0.10 * y_span_in:
+            above = True
+        dx_pt = -3.0 if lon_v > map_xlim[1] - 0.12 * x_span_in else (3.0 if lon_v < map_xlim[0] + 0.12 * x_span_in else 0.0)
+        dy_pt = 4.5 if above else -5.5
+        ha_in = "right" if dx_pt < 0 else ("left" if dx_pt > 0 else "center")
+        va_in = "bottom" if above else "top"
         ax_in.annotate(
             lbl_txt,
             xy=(lon_v, lat_v),
@@ -489,7 +496,7 @@ def _draw_inset_map(
             textcoords="offset points",
             ha=ha_in,
             va=va_in,
-            fontsize=7.2,
+            fontsize=6.8,
             fontweight="bold",
             color="#0f172a",
             path_effects=halo_in,
@@ -503,8 +510,8 @@ def _draw_inset_map(
     tick_step = 1.0 if span_deg <= 6.5 else 2.0
     ax_in.xaxis.set_major_locator(MultipleLocator(tick_step))
     ax_in.yaxis.set_major_locator(MultipleLocator(tick_step))
-    ax_in.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: f"{abs(x):.0f}\u00b0{'E' if x >= 0 else 'W'}"))
-    ax_in.yaxis.set_major_formatter(FuncFormatter(lambda y, _pos: f"{abs(y):.0f}\u00b0{'N' if y >= 0 else 'S'}"))
+    ax_in.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: format_degree_tick(x, "x")))
+    ax_in.yaxis.set_major_formatter(FuncFormatter(lambda y, _pos: format_degree_tick(y, "y")))
     ax_in.tick_params(axis="both", labelsize=6.5, length=2.5, width=0.6, pad=1.5, colors="#334155")
     ax_in.grid(True, linestyle=":", linewidth=0.4, color="#94a3b8", alpha=0.45, zorder=0)
     for sp in ax_in.spines.values():
@@ -517,13 +524,12 @@ def _draw_inset_map(
 
 def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     """Main entry point: render single-panel T-S diagram to ts_diagram.png."""
-    plt.rcParams.update({
-        "font.family": "sans-serif",
-        "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica", "Liberation Sans"],
-        "axes.unicode_minus": False,
-        "figure.facecolor": "white",
-        "axes.facecolor": "white",
-    })
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    from plot_style import FIGURE_DPI, SPINE_LW, apply_journal_rcparams
+
+    apply_journal_rcparams()
 
     cfg = json.loads(Path(config_path).read_text(encoding="utf-8"))
     out_dir_raw = str(cfg.get("output_dir") or "").strip()
@@ -661,7 +667,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     subtitle_txt = (f"{clim_label}  |  " if clim_label else "") + f"{n_casts} casts ({d_lo}-{d_hi} m)"
 
     # Create single-panel figure
-    fig, ax_ts = plt.subplots(1, 1, figsize=(9.6, 6.4), dpi=300)
+    fig, ax_ts = plt.subplots(1, 1, figsize=(9.6, 6.4), dpi=FIGURE_DPI)
 
     # =========================================================================
     # Panel A: T-S Diagram
@@ -736,7 +742,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     ax_ts.grid(True, linestyle=":", linewidth=0.45, color="#cbd5e1", alpha=0.6, zorder=0)
     ax_ts.tick_params(axis="both", direction="out", length=4, width=0.8, labelsize=9.5, colors="#1a1a1a")
     for sp in ax_ts.spines.values():
-        sp.set_linewidth(0.9)
+        sp.set_linewidth(SPINE_LW)
         sp.set_color("#1a1a1a")
 
     leg_stn = ax_ts.legend(
@@ -772,9 +778,10 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     # Inset location map
     bathy_tif = cfg.get("bathy_tif") or cfg.get("gebco_tif")
     if not bathy_tif or not Path(str(bathy_tif)).is_file():
-        cached_tifs = sorted(out_dir.glob("bathymetry_*.tif"))
-        if cached_tifs:
-            bathy_tif = str(cached_tifs[0])
+        for cand_bathy in [out_dir / "bathy.tif", *sorted(out_dir.glob("bathymetry_*.tif"))]:
+            if cand_bathy.is_file():
+                bathy_tif = str(cand_bathy)
+                break
     stn_coords = _extract_station_coords(out_dir, raw_df, cast_col)
     if stn_coords is not None and len(stn_coords) > 0:
         stn_coords["Display_Label"] = stn_coords["Station_Cast"].map(lambda s: disp_label_map.get(str(s), str(s)))
@@ -786,7 +793,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
 
     out_file = out_dir / "ts_diagram.png"
     out_dir.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.1, facecolor="white")
+    fig.savefig(out_file, dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=0.1, facecolor="white")
     plt.close(fig)
     print(f"[T-S] 已輸出 T-S 圖: {out_file}", flush=True)
     return str(out_file)

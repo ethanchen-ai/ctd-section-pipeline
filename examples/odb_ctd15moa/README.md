@@ -41,7 +41,7 @@ To test parsing the Word CR Table directly into a temporary CSV:
 python scripts/parse_cr_table.py --input examples/odb_ctd15moa/ODB-CTD15MOA-CR.docx --year 2025 --output cr_parsed_check.csv
 ```
 
-Outputs are written to `examples/odb_ctd15moa/output/` (gitignored).
+Outputs are written to `examples/odb_ctd15moa/output/` (gitignored). The previews below show the unified `St.1`–`St.5` journal styling, 15 arc-second GEBCO bathymetry, ODV-style section contours (`Temperature`, `Salinity`, $\sigma_\theta$), and single-panel station-colored T–S diagram with upstream reference envelopes and location inset map:
 
 ![Northern Taiwan Shelf to Kuroshio Station Map Preview](./preview_station_map.png)
 

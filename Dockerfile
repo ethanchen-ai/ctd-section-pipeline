@@ -21,6 +21,7 @@ RUN pip install --no-cache-dir \
     scipy \
     matplotlib \
     tifffile \
+    h5py \
     gsw \
     cmocean \
     python-docx \

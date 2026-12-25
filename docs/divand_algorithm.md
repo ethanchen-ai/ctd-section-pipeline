@@ -32,9 +32,9 @@ $$J(\phi) = \sum_{i=1}^{N} \frac{\left(\phi(\mathbf{x}_i) - d_i\right)^2}{\epsil
 
 | Parameter | Config Key | Default | Physical Meaning & Tuning Guide |
 | :--- | :--- | :--- | :--- |
-| **Horizontal Correlation Length** | `len_x_ratio` | `0.15` (15%) | Controls lateral station influence ($L_x = \text{span}_x \times \text{ratio}$). Increase toward `0.20` for widely spaced transects to avoid gaps between stations. |
+| **Horizontal Correlation Length** | `len_x_ratio` | `0.24` (`<= 6` stations) / `0.15` (`> 6` stations) | Controls lateral station influence ($L_x = \text{span}_x \times \text{ratio}$). Automatically widens to `0.24` on sparse transects (`<= 6` stations) to prevent deep-water bull's-eye artifacts. |
 | **Vertical Correlation Length** | `len_y_m` | `15.0 ~ 20.0 m` | Controls vertical mixing scale. Recommended: `18–20 m` for temperature/salinity and `15–18 m` for fluorescence. Values $< 10\text{ m}$ can induce horizontal striping in optical sensors. |
-| **Error Variance Ratio** | `epsilon2` ($\epsilon^2$) | `0.03 ~ 0.05` | Inverse signal-to-noise ratio. Smaller values force tighter fitting to individual spikes; larger values apply stronger smoothing (`0.05` is recommended for optical sensors). |
+| **Error Variance Ratio** | `epsilon2` ($\epsilon^2$) | `0.02 ~ 0.05` | Inverse signal-to-noise ratio ($\epsilon^2 = 1/\text{SNR}$). `0.02` (ODV $\text{SNR} = 50$) is the default for Temperature; `0.05` applies stronger smoothing for salinity and optical sensors. |
 | **Seabed Boundary Condition** | `alphabc` | `2` (Neumann) | Enforces $\partial \phi / \partial n = 0$ (impermeable seabed), preventing hydrographic values from leaking into seafloor rock. |
 | **Relative Error Threshold** | `cpme_limit` | `0.35` | DIVAnd CPME (Cutoff for Relative Error; also accepts `cpme_threshold`). Extrapolated regions exceeding this threshold are masked, yielding natural rounded open-ocean boundaries. |
 
@@ -46,11 +46,11 @@ For each oceanographic sensor, `scripts/process_ctd_cnv.py` dynamically generate
 
 | Parameter | Length Ratio (`len_x_ratio`) | Vertical Length (`len_y_m`) | Error Ratio (`epsilon2`) | Physical Rationale |
 | :--- | :---: | :---: | :---: | :--- |
-| **Temperature** | `0.15` | `15.0 m` | `0.03` | Preserves sharp thermocline gradients while maintaining deep-water continuity. |
-| **Salinity** | `0.15` | `20.0 m` | `0.05` | Captures large-scale water-mass advection and stabilizes salinity cores. |
-| **Fluorescence** | `0.15` | `18.0 m` | `0.05` | Suppresses 1 m high-frequency particulate noise while resolving the euphotic DCM peak. |
-| **PAR** | `0.15` | `18.0 m` | `0.05` | Matches exponential surface attenuation and prevents premature bottom cutoffs. |
-| **Dissolved Oxygen** | `0.15` | `20.0 m` | `0.05` | Resolves surface saturation layers and the deep oxygen minimum zone (OMZ). |
+| **Temperature** | `0.24` (`<= 6` stns) / `0.15` (`> 6` stns) | `15.0 m` | `0.02` | Matches ODV $\text{SNR} = 50$ and preserves sharp thermocline gradients while avoiding deep-water bull's-eye artifacts. |
+| **Salinity** | `0.24` (`<= 6` stns) / `0.15` (`> 6` stns) | `20.0 m` | `0.05` | Captures large-scale water-mass advection and stabilizes salinity cores. |
+| **Fluorescence** | `0.24` (`<= 6` stns) / `0.15` (`> 6` stns) | `18.0 m` | `0.05` | Suppresses 1 m high-frequency particulate noise while resolving the euphotic DCM peak. |
+| **PAR** | `0.24` (`<= 6` stns) / `0.15` (`> 6` stns) | `18.0 m` | `0.05` | Matches exponential surface attenuation and prevents premature bottom cutoffs. |
+| **Dissolved Oxygen** | `0.24` (`<= 6` stns) / `0.15` (`> 6` stns) | `20.0 m` | `0.05` | Resolves surface saturation layers and the deep oxygen minimum zone (OMZ). |
 
 ---
 

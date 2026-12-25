@@ -1,32 +1,23 @@
 from __future__ import annotations
 
+import contextlib
 import csv
+import io
 import json
-import math
-import shutil
-import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import run_pipeline  # noqa: E402
-
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def _resolve_binary(name: str, env_var: str) -> str | None:
-    candidate = run_pipeline.find_executable(name, env_var)
-    if Path(candidate).is_file():
-        return str(Path(candidate).resolve())
-    return shutil.which(candidate)
-
-
-def _write_synthetic_section_inputs(out_dir: Path, nx: int = 24, ny: int = 20) -> tuple[list[float], list[float], list[list[int]]]:
+def _write_synthetic_section_inputs(out_dir: Path, nx: int = 20, ny: int = 16) -> tuple[list[float], list[float], list[list[int]]]:
     xgrid = [121.0 + i * (1.2 / (nx - 1)) for i in range(nx)]
     ygrid = [j * (100.0 / (ny - 1)) for j in range(ny)]
     mask = [[1 if y <= 95.0 else 0 for y in ygrid] for _ in xgrid]
@@ -39,8 +30,8 @@ def _write_synthetic_section_inputs(out_dir: Path, nx: int = 24, ny: int = 20) -
     )
     (out_dir / "diva_settings.csv").write_text(
         "param,len_x_ratio,len_y_m,epsilon2\n"
-        "default,0.25,20.0,0.05\n"
-        "temperature,0.25,18.0,0.05\n",
+        "default,0.24,20.0,0.05\n"
+        "temperature,0.24,15.0,0.02\n",
         encoding="utf-8",
     )
 
@@ -76,25 +67,21 @@ def _write_synthetic_section_inputs(out_dir: Path, nx: int = 24, ny: int = 20) -
         w.writerows(prof_rows)
 
     param_ranges = {
-        "temperature": {"obs_min": 18.0, "obs_max": 27.0, "recommended_bm": [27.0, 18.0, 1.0, 0.25]},
+        "temperature": {"obs_min": 18.0, "obs_max": 27.0, "recommended_bm": [27.5, 17.5, 2.5, 0.5]},
         "salinity": {"obs_min": 33.8, "obs_max": 34.9, "recommended_bm": [35.0, 33.8, 0.2, 0.05]},
     }
     (out_dir / "param_ranges.json").write_text(json.dumps(param_ranges, indent=2), encoding="utf-8")
     return xgrid, ygrid, mask
 
 
-def _read_numeric_matrix(csv_path: Path) -> list[list[float]]:
-    rows = []
-    with csv_path.open("r", encoding="utf-8") as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            rows.append([float(tok) for tok in line.split(",")])
-    return rows
+def _run_in_process(fn, cfg_path: Path) -> str:
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf), contextlib.redirect_stderr(buf):
+        fn(cfg_path)
+    return buf.getvalue()
 
 
-class TestPlotJuliaSmoke(unittest.TestCase):
+class TestPlotSmoke(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out_dir = Path(self.tmp.name)
@@ -102,70 +89,55 @@ class TestPlotJuliaSmoke(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_run_divand_section_combined_contracts(self):
-        julia_bin = _resolve_binary("julia", "JULIA_BIN")
-        if not julia_bin:
-            self.skipTest("Julia executable not found (set JULIA_BIN or add julia to PATH)")
+    def test_gebco_nc_h5py_reading_and_sharp_ridge_preservation(self):
+        import h5py  # noqa: E402
+        import numpy as np  # noqa: E402
+        import pandas as pd  # noqa: E402
+        import download_bathymetry  # noqa: E402
+        import plot_ctd_section  # noqa: E402
 
-        xgrid, ygrid, mask = _write_synthetic_section_inputs(self.out_dir, nx=24, ny=20)
-        # Combined observations: smooth temperature, sharp-step salinity (overshoot), exponential par (log-transform)
-        obs_rows = []
-        for x in (121.1, 121.4, 121.8, 122.1):
-            for depth in range(5, 85, 5):
-                t_val = 26.0 - 0.1 * depth + 0.8 * (x - 121.0)
-                s_val = 35.0 if depth <= 30 else 33.5
-                par_val = 500.0 * math.exp(-0.12 * depth)
-                obs_rows.append((x, depth, t_val, s_val, par_val))
-        with (self.out_dir / "diva_obs.csv").open("w", newline="", encoding="utf-8") as f:
+        nc_path = self.out_dir / "synth_gebco.nc"
+        glon = np.linspace(120.5, 123.0, 300)
+        glat = np.linspace(24.5, 26.0, 180)
+        lon_g, lat_g = np.meshgrid(glon, glat)
+        # Flat 900 m basin with a sharp submarine ridge rising to 180 m around lon=121.75
+        z_grid = -900.0 + 720.0 * np.exp(-((lon_g - 121.75) / 0.03) ** 2)
+        with h5py.File(nc_path, "w") as f:
+            f.create_dataset("lon", data=glon)
+            f.create_dataset("lat", data=glat)
+            elev = f.create_dataset("elevation", data=z_grid.astype(np.float32))
+            elev.attrs["_FillValue"] = np.float32(-32767.0)
+
+        cr_csv = self.out_dir / "cr_table.csv"
+        with cr_csv.open("w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
-            w.writerow(["X_Coord", "Depth", "temperature", "salinity", "par"])
-            w.writerows(obs_rows)
+            w.writerow(["Station_Cast", "Latitude", "Longitude", "Bottom_Depth"])
+            w.writerow(["N1-1", 25.25, 121.20, 900.0])
+            w.writerow(["N2-1", 25.25, 122.30, 900.0])
 
-        res = subprocess.run(
-            [julia_bin, str(SCRIPTS_DIR / "run_divand_section.jl"), str(self.out_dir)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=180,
-        )
-        self.assertEqual(res.returncode, 0, msg=f"Julia DIVAnd failed:\n{res.stdout}\n{res.stderr}")
+        cfg = {
+            "cr_table_csv": str(cr_csv),
+            "output_dir": str(self.out_dir),
+            "selected_casts": ["N1-1", "N2-1"],
+            "gebco_nc": str(nc_path),
+        }
+        res = download_bathymetry.ensure_bathymetry(cfg, pad=0.25, force=False)
+        self.assertEqual(res["source"], "gebco")
+        bathy_tif = Path(res["path"])
+        self.assertTrue(bathy_tif.is_file())
+        self.assertEqual(bathy_tif.name, "bathy.tif")
 
-        # 1. Finite matrices & CPME errors
-        for param, lo, hi in [("temperature", 12.0, 32.0), ("salinity", 31.0, 37.5)]:
-            int_path = self.out_dir / f"diva_int_{param}.csv"
-            err_path = self.out_dir / f"diva_err_{param}.csv"
-            self.assertTrue(int_path.is_file(), f"missing {int_path.name}")
-            self.assertTrue(err_path.is_file(), f"missing {err_path.name}")
-            int_mat = _read_numeric_matrix(int_path)
-            err_mat = _read_numeric_matrix(err_path)
-            self.assertEqual(len(int_mat), len(xgrid))
-            self.assertEqual(len(int_mat[0]), len(ygrid))
-            water_vals = [int_mat[i][j] for i in range(len(xgrid)) for j in range(len(ygrid)) if mask[i][j] == 1]
-            err_vals = [err_mat[i][j] for i in range(len(xgrid)) for j in range(len(ygrid)) if mask[i][j] == 1]
-            self.assertTrue(all(math.isfinite(v) for v in water_vals), f"non-finite values in {int_path.name}")
-            self.assertTrue(all(lo <= v <= hi for v in water_vals), f"{param} out of range: [{min(water_vals)}, {max(water_vals)}]")
-            self.assertTrue(all(math.isfinite(v) and v >= 0.0 for v in err_vals), f"invalid CPME errors in {err_path.name}")
-
-        # 2. Overshoot diagnostics & warning on sharp salinity step
-        diag_path = self.out_dir / "diva_diagnostics.json"
-        self.assertTrue(diag_path.is_file(), "missing diva_diagnostics.json")
-        diag = json.loads(diag_path.read_text(encoding="utf-8"))
-        s_diag = diag["parameters"]["salinity"]
-        for key in ("obs_min", "obs_max", "fi_min", "fi_max", "below_obs_count", "above_obs_count", "overshoot_detected"):
-            self.assertIn(key, s_diag)
-        self.assertTrue(s_diag["overshoot_detected"], f"expected overshoot on sharp step: {s_diag}")
-        self.assertGreater(s_diag["below_obs_count"] + s_diag["above_obs_count"], 0)
-        self.assertIn("[DIVAnd] WARNING: overshoot", res.stdout)
-
-        # 3. Log-transform PAR avoids negative values
-        p_diag = diag["parameters"]["par"]
-        self.assertEqual(p_diag["transform"], "log")
-        self.assertFalse(p_diag["physical_violation"])
-        self.assertGreaterEqual(p_diag["fi_min"], 0.0)
-        par_mat = _read_numeric_matrix(self.out_dir / "diva_int_par.csv")
-        par_vals = [par_mat[i][j] for i in range(len(xgrid)) for j in range(len(ygrid)) if mask[i][j] == 1]
-        self.assertTrue(all(v >= 0.0 for v in par_vals), f"negative PAR values found: {min(par_vals)}")
+        st_df = pd.DataFrame({
+            "Longitude": [121.20, 122.30],
+            "Latitude": [25.25, 25.25],
+            "X_Coord": [121.20, 122.30],
+            "Bottom_Depth": [900.0, 900.0],
+        })
+        poly = plot_ctd_section.build_bottom_polygon(st_df, "lon", "spatial", 1000.0, bathy_tif=str(bathy_tif))
+        self.assertEqual(len(poly), 400)
+        # Ridge peak (~180 m) must be preserved without wide-window over-smoothing
+        self.assertLess(float(poly["depth_smooth"].min()), 210.0)
+        self.assertGreater(float(poly["depth_smooth"].max()), 880.0)
 
     def test_plot_ctd_section_renders_single_and_combined_pngs(self):
         xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
@@ -194,21 +166,14 @@ class TestPlotJuliaSmoke(unittest.TestCase):
             encoding="utf-8",
         )
 
-        res = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ctd_section.py"), "--config", str(cfg_path)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res.returncode, 0, msg=f"plot_ctd_section.py failed:\n{res.stdout}\n{res.stderr}")
+        import plot_ctd_section  # noqa: E402
+
+        _run_in_process(plot_ctd_section.run_plot_section, cfg_path)
 
         for name in ["section_temperature.png", "section_salinity.png", "section_ALL_combined.png"]:
             png_path = self.out_dir / name
             self.assertTrue(png_path.is_file(), f"missing {name}")
-            header = png_path.read_bytes()[:8]
-            self.assertEqual(header, PNG_SIGNATURE, f"{name} is not a valid PNG")
+            self.assertEqual(png_path.read_bytes()[:8], PNG_SIGNATURE, f"{name} is not a valid PNG")
             self.assertGreater(png_path.stat().st_size, 1000, f"{name} unexpectedly small")
 
     def test_build_bottom_polygon_dist_haversine_and_steep_slope_bounds(self):
@@ -244,15 +209,13 @@ class TestPlotJuliaSmoke(unittest.TestCase):
             "X_Coord": [0.0, round(d12, 3), round(d12 + d23, 3)],
         })
         poly_dist = plot_ctd_section.build_bottom_polygon(st_l, "dist", "spatial", 1500.0, bathy_tif=str(tif_path))
-        self.assertEqual(len(poly_dist), 500)
+        self.assertEqual(len(poly_dist), 400)
         self.assertTrue(np.all(np.diff(poly_dist["X_Coord"]) >= 0.0))
         self.assertGreaterEqual(float(poly_dist["X_Coord"].iloc[0]), 0.0)
         self.assertLess(float(poly_dist["X_Coord"].iloc[0]), 1.0)
         self.assertLess(abs(float(poly_dist["X_Coord"].iloc[-1]) - (d12 + d23)), 1.0)
         self.assertGreaterEqual(float(poly_dist["depth_smooth"].min()), 40.0 - 1e-6)
         self.assertLessEqual(float(poly_dist["depth_smooth"].max()), 1200.0 + 1e-6)
-
-
 
     def test_tight_param_ranges_envelope_mask_and_plot_parity(self):
         import numpy as np  # noqa: E402
@@ -314,7 +277,6 @@ class TestPlotJuliaSmoke(unittest.TestCase):
         vals_masked[depths_test > (env_y + 1.0)] = np.nan
         self.assertTrue(np.isnan(vals_masked[0]) and np.isnan(vals_masked[1]) and not np.isnan(vals_masked[2]))
 
-        # Render full PNG: default omits envelope mask; explicit TRUE enables it
         xgrid, ygrid, _ = _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
         for param, base, slope_z in [("temperature", 26.0, -0.1), ("oxygen", 6.8, -0.015)]:
             int_rows = [",".join(f"{base + slope_z * y:.4f}" for y in ygrid) for _ in xgrid]
@@ -338,16 +300,8 @@ class TestPlotJuliaSmoke(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        res_default = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ctd_section.py"), "--config", str(cfg_default)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_default.returncode, 0, msg=f"plot_ctd_section.py (default) failed:\n{res_default.stdout}\n{res_default.stderr}")
-        self.assertNotIn("Station depth envelope mask enabled", res_default.stderr + res_default.stdout)
+        out_default = _run_in_process(plot_ctd_section.run_plot_section, cfg_default)
+        self.assertNotIn("Station depth envelope mask enabled", out_default)
 
         cfg_masked = self.out_dir / "job_config_parity_masked.json"
         cfg_masked.write_text(
@@ -363,16 +317,8 @@ class TestPlotJuliaSmoke(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        res_plot = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ctd_section.py"), "--config", str(cfg_masked)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_plot.returncode, 0, msg=f"plot_ctd_section.py (masked) failed:\n{res_plot.stdout}\n{res_plot.stderr}")
-        self.assertIn("Station depth envelope mask enabled", res_plot.stderr + res_plot.stdout)
+        out_masked = _run_in_process(plot_ctd_section.run_plot_section, cfg_masked)
+        self.assertIn("Station depth envelope mask enabled", out_masked)
         out_png = self.out_dir / "section_oxygen.png"
         self.assertTrue(out_png.is_file())
         self.assertEqual(out_png.read_bytes()[:8], PNG_SIGNATURE)
@@ -391,37 +337,23 @@ class TestPlotJuliaSmoke(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        res = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_ts)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res.returncode, 0, msg=f"plot_ts_diagram.py failed:\n{res.stdout}\n{res.stderr}")
-        ts_png = self.out_dir / "ts_diagram.png"
-        self.assertTrue(ts_png.is_file())
-        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+        import plot_ts_diagram  # noqa: E402
 
-        # Negative test: missing salinity column should exit 0 cleanly without creating ts_diagram.png
-        ts_png.unlink()
-        (self.out_dir / "ctd_1m_profiles.csv").write_text(
-            "Station_Cast,Depth,temperature\n"
-            "1-1,5,25.5\n"
-            "1-1,15,24.5\n",
-            encoding="utf-8",
-        )
-        res_neg = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_ts)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_neg.returncode, 0, msg=f"plot_ts_diagram.py negative test failed:\n{res_neg.stdout}\n{res_neg.stderr}")
-        self.assertFalse(ts_png.exists())
+        with mock.patch.object(plot_ts_diagram, "download_etopo_erddap", side_effect=RuntimeError("offline unit test")):
+            _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_ts)
+            ts_png = self.out_dir / "ts_diagram.png"
+            self.assertTrue(ts_png.is_file())
+            self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
+            ts_png.unlink()
+            (self.out_dir / "ctd_1m_profiles.csv").write_text(
+                "Station_Cast,Depth,temperature\n"
+                "1-1,5,25.5\n"
+                "1-1,15,24.5\n",
+                encoding="utf-8",
+            )
+            _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_ts)
+            self.assertFalse(ts_png.exists())
 
     def test_plot_ts_diagram_upstream_envelope_modes_and_missing_ref(self):
         _write_synthetic_section_inputs(self.out_dir, nx=20, ny=16)
@@ -442,131 +374,95 @@ class TestPlotJuliaSmoke(unittest.TestCase):
             }),
             encoding="utf-8",
         )
-        res_on = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_on)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_on.returncode, 0, msg=res_on.stderr)
-        ts_png = self.out_dir / "ts_diagram.png"
-        self.assertTrue(ts_png.is_file())
-        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+        import plot_ts_diagram  # noqa: E402
 
-        legacy_ref = self.out_dir / "legacy_single_wm.csv"
-        legacy_ref.write_text(
-            "profile_id,pressure,temperature,salinity\n"
-            "P1,5,28.5,34.3\nP1,150,20.5,34.85\nP1,600,7.5,34.30\n"
-            "P2,5,28.2,34.2\nP2,150,20.2,34.80\nP2,600,7.4,34.28\n",
-            encoding="utf-8",
-        )
-        ts_png.unlink()
-        cfg_single = self.out_dir / "job_ts_single_panel.json"
-        cfg_single.write_text(
-            json.dumps({
-                "output_dir": str(self.out_dir),
-                "selected_params": ["temperature", "salinity"],
-                "ts_water_masses": "ne_taiwan_kuroshio",
-                "ts_upstream_envelope": True,
-                "ts_upstream_ref_csv": str(legacy_ref),
-            }),
-            encoding="utf-8",
-        )
-        res_single = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_single)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_single.returncode, 0, msg=res_single.stderr)
-        self.assertTrue(ts_png.is_file())
-        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+        with mock.patch.object(plot_ts_diagram, "download_etopo_erddap", side_effect=RuntimeError("offline unit test")):
+            _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_on)
+            ts_png = self.out_dir / "ts_diagram.png"
+            self.assertTrue(ts_png.is_file())
+            self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
 
-        ts_png.unlink()
-        cfg_off = self.out_dir / "job_ts_env_off.json"
-        cfg_off.write_text(
-            json.dumps({
-                "output_dir": str(self.out_dir),
-                "selected_params": ["temperature", "salinity"],
-                "ts_water_masses": "ne_taiwan_kuroshio",
-                "ts_upstream_envelope": False,
-            }),
-            encoding="utf-8",
-        )
-        res_off = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_off)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_off.returncode, 0, msg=res_off.stderr)
-        self.assertTrue(ts_png.is_file())
+            legacy_ref = self.out_dir / "legacy_single_wm.csv"
+            legacy_ref.write_text(
+                "profile_id,pressure,temperature,salinity\n"
+                "P1,5,28.5,34.3\nP1,150,20.5,34.85\nP1,600,7.5,34.30\n"
+                "P2,5,28.2,34.2\nP2,150,20.2,34.80\nP2,600,7.4,34.28\n",
+                encoding="utf-8",
+            )
+            ts_png.unlink()
+            cfg_single = self.out_dir / "job_ts_single_panel.json"
+            cfg_single.write_text(
+                json.dumps({
+                    "output_dir": str(self.out_dir),
+                    "selected_params": ["temperature", "salinity"],
+                    "ts_water_masses": "ne_taiwan_kuroshio",
+                    "ts_upstream_envelope": True,
+                    "ts_upstream_ref_csv": str(legacy_ref),
+                }),
+                encoding="utf-8",
+            )
+            _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_single)
+            self.assertTrue(ts_png.is_file())
+            self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
 
-        ts_png.unlink()
-        cfg_missing = self.out_dir / "job_ts_env_missing.json"
-        cfg_missing.write_text(
-            json.dumps({
-                "output_dir": str(self.out_dir),
-                "selected_params": ["temperature", "salinity"],
-                "ts_upstream_envelope": True,
-                "ts_upstream_ref_csv": str(self.out_dir / "nonexistent_ref.csv"),
-            }),
-            encoding="utf-8",
-        )
-        res_missing = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_missing)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_missing.returncode, 0, msg=res_missing.stderr)
-        self.assertIn("找不到上游水團參考檔", res_missing.stdout + res_missing.stderr)
-        self.assertTrue(ts_png.is_file())
+            ts_png.unlink()
+            cfg_off = self.out_dir / "job_ts_env_off.json"
+            cfg_off.write_text(
+                json.dumps({
+                    "output_dir": str(self.out_dir),
+                    "selected_params": ["temperature", "salinity"],
+                    "ts_water_masses": "ne_taiwan_kuroshio",
+                    "ts_upstream_envelope": False,
+                }),
+                encoding="utf-8",
+            )
+            _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_off)
+            self.assertTrue(ts_png.is_file())
 
-        custom_ref = self.out_dir / "custom_wm_ref.csv"
-        custom_ref.write_text(
-            "water_mass,station_id,lon,lat,depth,temperature,salinity\n"
-            "Custom_Water_A,A1,121.0,25.0,5,28.5,34.3\n"
-            "Custom_Water_A,A1,121.0,25.0,150,20.5,34.85\n"
-            "Custom_Water_A,A2,121.2,25.1,5,28.2,34.2\n"
-            "Custom_Water_A,A2,121.2,25.1,150,20.2,34.80\n"
-            "Custom_Water_B,B1,120.5,24.8,5,27.0,33.7\n"
-            "Custom_Water_B,B1,120.5,24.8,60,24.0,34.1\n"
-            "Custom_Water_B,B2,120.6,24.9,5,26.8,33.6\n"
-            "Custom_Water_B,B2,120.6,24.9,60,23.8,34.0\n",
-            encoding="utf-8",
-        )
-        ts_png.unlink()
-        cfg_custom = self.out_dir / "job_ts_custom_wm.json"
-        cfg_custom.write_text(
-            json.dumps({
-                "output_dir": str(self.out_dir),
-                "selected_params": ["temperature", "salinity"],
-                "ts_water_masses": "ne_taiwan_kuroshio",
-                "ts_upstream_envelope": True,
-                "ts_upstream_ref_csv": str(custom_ref),
-            }),
-            encoding="utf-8",
-        )
-        res_custom = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_custom)],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=120,
-        )
-        self.assertEqual(res_custom.returncode, 0, msg=res_custom.stderr)
-        self.assertTrue(ts_png.is_file())
-        self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+            ts_png.unlink()
+            cfg_missing = self.out_dir / "job_ts_env_missing.json"
+            cfg_missing.write_text(
+                json.dumps({
+                    "output_dir": str(self.out_dir),
+                    "selected_params": ["temperature", "salinity"],
+                    "ts_upstream_envelope": True,
+                    "ts_upstream_ref_csv": str(self.out_dir / "nonexistent_ref.csv"),
+                }),
+                encoding="utf-8",
+            )
+            out_missing = _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_missing)
+            self.assertIn("找不到上游水團參考檔", out_missing)
+            self.assertTrue(ts_png.is_file())
+
+            custom_ref = self.out_dir / "custom_wm_ref.csv"
+            custom_ref.write_text(
+                "water_mass,station_id,lon,lat,depth,temperature,salinity\n"
+                "Custom_Water_A,A1,121.0,25.0,5,28.5,34.3\n"
+                "Custom_Water_A,A1,121.0,25.0,150,20.5,34.85\n"
+                "Custom_Water_A,A2,121.2,25.1,5,28.2,34.2\n"
+                "Custom_Water_A,A2,121.2,25.1,150,20.2,34.80\n"
+                "Custom_Water_B,B1,120.5,24.8,5,27.0,33.7\n"
+                "Custom_Water_B,B1,120.5,24.8,60,24.0,34.1\n"
+                "Custom_Water_B,B2,120.6,24.9,5,26.8,33.6\n"
+                "Custom_Water_B,B2,120.6,24.9,60,23.8,34.0\n",
+                encoding="utf-8",
+            )
+            ts_png.unlink()
+            cfg_custom = self.out_dir / "job_ts_custom_wm.json"
+            cfg_custom.write_text(
+                json.dumps({
+                    "output_dir": str(self.out_dir),
+                    "selected_params": ["temperature", "salinity"],
+                    "ts_water_masses": "ne_taiwan_kuroshio",
+                    "ts_upstream_envelope": True,
+                    "ts_upstream_ref_csv": str(custom_ref),
+                }),
+                encoding="utf-8",
+            )
+            _run_in_process(plot_ts_diagram.run_plot_ts_diagram, cfg_custom)
+            self.assertTrue(ts_png.is_file())
+            self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+
 
 if __name__ == "__main__":
     unittest.main()

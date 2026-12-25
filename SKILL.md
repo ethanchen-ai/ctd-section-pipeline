@@ -49,7 +49,7 @@ Ask the user to confirm casts, parameters, and X-axis projection using [`templat
 ```powershell
 python "SKILL_DIR/scripts/download_bathymetry.py" --config "<work_dir>/job_config.json"
 ```
-- Searches `cfg$gebco_tif`, `cfg$bathy_tif`, and `BATHYMETRY_CACHE_DIR` before downloading GEBCO 2023 (falling back to NOAA ETOPO 2022).
+- Scans `cfg$gebco_nc`, `cfg$gebco_tif`, `cfg$bathy_tif`, and `BATHYMETRY_CACHE_DIR` for both `*.nc` (read natively via `h5py` / `netCDF4` / `scipy.io.netcdf_file`, zero GDAL) and `*.tif` covering the padded station bounding box, preferring the highest-resolution local file. If none covers the bbox, auto-downloads 15 arc-second `GEBCO_2020.nc` (primary) or `srtm15plus.nc` (secondary) from NOAA CoastWatch ERDDAP and saves `bathy.tif` (falling back to coarse 1 arc-min NOAA ETOPO1 only if both 15s endpoints fail).
 - Inspect `station_map.png` and `station_check.csv` and confirm station locations and bottom depths with the user before proceeding.
 
 ### 1. CTD Conversion & 1 m Binning
@@ -73,7 +73,7 @@ julia "SKILL_DIR/scripts/run_divand_section.jl" "<output_dir>"
 python "SKILL_DIR/scripts/plot_ctd_section.py" --config "<work_dir>/job_config.json"
 python "SKILL_DIR/scripts/plot_ts_diagram.py" --config "<work_dir>/job_config.json"
 ```
-- Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with GEBCO bathymetry masking, CPME masking, cast trajectory lines, and crisp journal typography. When `enable_ts_diagram` is `true` (default) and both `temperature` and `salinity` exist, `plot_ts_diagram.py` also renders `ts_diagram.png` (T–S diagram with multi-water-mass upstream envelopes, $\sigma_\theta$ isopycnals, and automatic location inset map; see [`templates/job_config_template.json`](./templates/job_config_template.json) for `ts_*` keys and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for upstream end-member details).
+- Renders `section_ALL_combined.png` and per-parameter `section_<param>.png` with 15 arc-second GEBCO bathymetry masking (400-point sharp profile, `#3a3a3a` fill), CPME masking, cast trajectory lines, ODV-style major-only contours with rounded `extend="both"` colorbars, and unified `St.<N>` labels / degree ticks via `scripts/plot_style.py`. When `enable_ts_diagram` is `true` (default) and both `temperature` and `salinity` exist, `plot_ts_diagram.py` also renders `ts_diagram.png` (T–S diagram with multi-water-mass upstream envelopes, $\sigma_\theta$ isopycnals, and automatic location inset map; see [`templates/job_config_template.json`](./templates/job_config_template.json) for `ts_*` keys and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for upstream end-member details).
 - Optional section config keys: `combined_ncol` (grid columns, default `min(3, n_panels)`), `plot_title` (overall combined title), `show_par_1percent` (default `true`; overlays a black dashed 1% surface PAR euphotic depth line on the PAR panel), `bottle_points_csv` (validated for `X_Coord` and `Depth` columns), `bottle_list_xlsx` (if set and `bottle_points_csv` is absent/empty, `run_pipeline.py` auto-extracts `<output_dir>/bottle_points.csv` for `selected_casts` across `lon`/`lat`/`dist`), `station_envelope_mask` (default `false`; when `true`, masks grid cells deeper than the linearly interpolated per-station max observed depth plus `1 m`), `depth_tick_by` (adaptive default: `5`/`10` for `< 50 m`, `25` for `50-200 m`, `50` for `200-500 m`, and 1-2-5 multiples `100`/`200`/`500`+ aiming for ~5-10 ticks above `500 m`), `station_label_color` (default `"#b91c1c"`), and `x_decimals` (optional fixed X-axis decimal places, e.g. `2` for `lon`).
 - Summarize outputs using [`templates/report_template.md`](./templates/report_template.md) and display the generated images.
 
@@ -109,7 +109,8 @@ python "SKILL_DIR/scripts/run_pipeline.py" --config "<work_dir>/job_config.json"
 - **Legacy `.doc` CR Table parsing fails (`No module named 'win32com'` or non-Windows host):** `.docx` files parse natively with Python's `zipfile` and `xml.etree.ElementTree`, while `.doc` conversion uses Windows Word COM (`pywin32` + desktop Microsoft Word). On macOS, Linux, or Docker, convert `.doc` to `.docx` or export `cr_metadata.csv` on Windows first and set `cr_table_csv` in `job_config.json`.
 - **Missing Sea-Bird CLI (`DatCnvW.exe`):** Run `python "SKILL_DIR/scripts/ensure_seabird_cli.py"` or set `sbe_cli_dir` in `job_config.json` to the directory containing `DatCnvW.exe` (Windows only; on Linux/Docker, supply pre-converted `.cnv` files).
 - **Missing Python or Julia packages:** Run inside Docker via [`compose.yml`](./compose.yml) (`docker compose up --build`), or set `JULIA_BIN` in `.env`.
-- **Bathymetry download fails offline:** Place a local GEBCO GeoTIFF in `BATHYMETRY_CACHE_DIR` or set `gebco_tif` in `job_config.json`.
+- **Bathymetry download fails offline:** Place a local GEBCO NetCDF (`.nc`) or GeoTIFF (`.tif`) in `BATHYMETRY_CACHE_DIR` or set `gebco_nc` / `gebco_tif` in `job_config.json`.
+- **Running tests:** Run fast pure-Python plot/unit tests with `python -m unittest tests.test_plot_smoke tests.test_process_ctd_cnv tests.test_run_pipeline tests.test_parse_cr_table tests.test_fill_bottle_list`, and the Julia `DIVAnd` contract test separately with `python -m unittest tests.test_julia_divand_smoke`.
 
 ## Progressive Loading Map
 

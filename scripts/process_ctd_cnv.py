@@ -920,8 +920,8 @@ def compute_recommended_bm(param: str, v_min: float, v_max: float) -> list[float
         lo, hi = _snap_tight_bounds(v_min, min(100.0, v_max), step=1.0, upper_bound=100.0)
         return [hi, lo, 5.0, 1.0]
     if "temp" in p_low:
-        lo, hi = _snap_tight_bounds(v_min, v_max, step=0.25)
-        return [hi, lo, 1.0, 0.25]
+        lo, hi = _snap_tight_bounds(v_min, v_max, step=2.5)
+        return [hi, lo, 2.5, 0.5]
     if "sal" in p_low:
         lo, hi = _snap_tight_bounds(v_min, v_max, step=0.05)
         return [hi, lo, 0.2, 0.05]
@@ -959,11 +959,11 @@ def build_bottom_polygon(
             st_x = np.array([float(r["X_Coord"]) for r in st_sorted], dtype=float)
             st_cr_depth = np.array([float(r["Bottom_Depth"]) for r in st_sorted], dtype=float)
 
-            # Sample 500 points regularly along station polyline
+            # Sample 400 points regularly along station polyline without over-smoothing
             seg_d = np.hypot(np.diff(st_lons), np.diff(st_lats))
             cum = np.concatenate([[0.0], np.cumsum(seg_d)])
             if cum[-1] > 0:
-                s_grid = np.linspace(0.0, cum[-1], 500)
+                s_grid = np.linspace(0.0, cum[-1], 400)
                 pts_lon = np.interp(s_grid, cum, st_lons)
                 pts_lat = np.interp(s_grid, cum, st_lats)
                 z_vals = extract_bathy_at_points(bathy_tif, pts_lon, pts_lat)
@@ -984,15 +984,9 @@ def build_bottom_polygon(
                     depth_vec = depth_vec[ord_idx]
                     g_min, g_max = float(np.min(depth_vec)), float(np.max(depth_vec))
 
-                    if len(np.unique(x_vec)) >= 4:
-                        ux, uidx = np.unique(x_vec, return_index=True)
-                        spl = UnivariateSpline(ux, depth_vec[uidx], s=len(ux) * (spar ** 2) * np.var(depth_vec[uidx]) * 0.05)
-                        d_pred = np.clip(spl(x_vec), g_min, g_max)
-                        st_gebco_pred = np.clip(spl(st_x), g_min, g_max)
-                    else:
-                        fn = interp1d(x_vec, depth_vec, bounds_error=False, fill_value=(depth_vec[0], depth_vec[-1]))
-                        d_pred = fn(x_vec)
-                        st_gebco_pred = fn(st_x)
+                    d_pred = depth_vec
+                    fn = interp1d(x_vec, depth_vec, bounds_error=False, fill_value=(depth_vec[0], depth_vec[-1]))
+                    st_gebco_pred = fn(st_x)
 
                     st_offset = st_cr_depth - st_gebco_pred
                     if len(np.unique(st_x)) >= 2:
@@ -1297,6 +1291,11 @@ def run_process_config(config_path: str | Path) -> None:
     ygrid = np.linspace(0.0, max_plot_depth, ny)
 
     bathy_tif = cfg.get("bathy_tif") or cfg.get("gebco_tif")
+    if not bathy_tif or not Path(str(bathy_tif)).is_file():
+        for cand_bathy in [out_dir / "bathy.tif", *sorted(out_dir.glob("bathymetry_*.tif"))]:
+            if cand_bathy.is_file():
+                bathy_tif = str(cand_bathy)
+                break
     bathy_spar = float(cfg.get("bathy_spar") or 0.5)
     bx, bd = build_bottom_polygon(station_meta_list, x_axis_type, section_mode, max_plot_depth, bathy_tif=bathy_tif, spar=bathy_spar)
     lim_depths = np.interp(xgrid, bx, bd)
@@ -1333,19 +1332,20 @@ def run_process_config(config_path: str | Path) -> None:
     ]
     _atomic_write_csv(out_dir / "diva_obs.csv", obs_cols, obs_rows)
 
+    default_len_x = 0.24 if len(station_meta_list) <= 6 else 0.15
     diva_cfg_map: dict[str, dict[str, float]] = {
-        "default": {"len_x_ratio": 0.15, "len_y_m": 20.0, "epsilon2": 0.05},
-        "fluorescence": {"len_x_ratio": 0.15, "len_y_m": 18.0, "epsilon2": 0.05},
-        "par": {"len_x_ratio": 0.15, "len_y_m": 18.0, "epsilon2": 0.05},
-        "temperature": {"len_x_ratio": 0.15, "len_y_m": 15.0, "epsilon2": 0.03},
+        "default": {"len_x_ratio": default_len_x, "len_y_m": 20.0, "epsilon2": 0.05},
+        "fluorescence": {"len_x_ratio": default_len_x, "len_y_m": 18.0, "epsilon2": 0.05},
+        "par": {"len_x_ratio": default_len_x, "len_y_m": 18.0, "epsilon2": 0.05},
+        "temperature": {"len_x_ratio": default_len_x, "len_y_m": 15.0, "epsilon2": 0.02},
     }
     if isinstance(cfg.get("diva_settings"), dict):
         for usr_p, u_cfg in cfg["diva_settings"].items():
             if isinstance(u_cfg, dict):
                 diva_cfg_map[usr_p] = {
-                    "len_x_ratio": float(u_cfg.get("len_x_ratio", 0.15)),
+                    "len_x_ratio": float(u_cfg.get("len_x_ratio", default_len_x)),
                     "len_y_m": float(u_cfg.get("len_y_m", 20.0)),
-                    "epsilon2": float(u_cfg.get("epsilon2", 0.05)),
+                    "epsilon2": float(u_cfg.get("epsilon2", 0.02 if usr_p == "temperature" else 0.05)),
                 }
     diva_rows = [{"param": k, **v} for k, v in diva_cfg_map.items()]
     _atomic_write_csv(out_dir / "diva_settings.csv", ["param", "len_x_ratio", "len_y_m", "epsilon2"], diva_rows)

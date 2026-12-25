@@ -40,7 +40,7 @@ Copy [`.env.example`](./.env.example) to `.env` if `julia` or Sea-Bird SBE Data 
 Create a folder (for example `./cruise_data`) containing:
 - Technician CR Table (`.doc` or `.docx`)
 - Raw CTD files (`.hex`/`.XMLCON` or `.cnv`)
-- Optional local GEBCO bathymetry GeoTIFF or NetCDF (otherwise downloaded automatically)
+- Optional local GEBCO bathymetry GeoTIFF (`.tif`) or NetCDF (`.nc`) via `gebco_nc` / `gebco_tif` / `BATHYMETRY_CACHE_DIR` (otherwise auto-downloaded at 15 arc-second resolution from NOAA CoastWatch `GEBCO_2020.nc` / `srtm15plus.nc`, with coarse 1 arc-min ETOPO1 fallback)
 
 ### 2. Create `job_config.json`
 
@@ -57,7 +57,7 @@ Create a folder (for example `./cruise_data`) containing:
 python scripts/run_pipeline.py --config ./job_config.json
 ```
 
-Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, per-parameter `section_<param>.png`, and `ts_diagram.png` via `scripts/plot_ts_diagram.py` combining T–S upstream water-mass reference envelopes, $\sigma_\theta$ isopycnals, and an automatic location inset map; see [`templates/job_config_template.json`](./templates/job_config_template.json) for config keys and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for end-member details). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
+Outputs are written to `./cruise_data/output/` (`station_map.png`, `section_ALL_combined.png`, per-parameter `section_<param>.png`, and `ts_diagram.png` via `scripts/plot_ts_diagram.py`, sharing unified `St.<N>` station labels, clean degree ticks, and journal styling from `scripts/plot_style.py`, combining T–S upstream water-mass reference envelopes, $\sigma_\theta$ isopycnals, and an automatic location inset map; see [`templates/job_config_template.json`](./templates/job_config_template.json) for config keys and [`examples/odb_ctd15moa/README.md`](./examples/odb_ctd15moa/README.md) for end-member details). `run_divand_section.jl` automatically uses log-space `DIVAnd` for `par` and `fluorescence` and reports `physical_violation` vs `mild_overshoot` severity in `diva_diagnostics.json`. You can also set `bottle_list_xlsx` in `job_config.json` to auto-extract `bottle_points.csv` before plotting, or run `scripts/fill_bottle_list.py --allow-partial` for partially completed cruises.
 
 ### Public Demo Dataset (ODB `ctd15moa` Summer Climatology)
 
@@ -73,6 +73,16 @@ To re-render plots without re-running CTD conversion or `DIVAnd`:
 
 ```bash
 python scripts/run_pipeline.py --config ./job_config.json --step plot
+```
+
+### Running Tests
+
+```bash
+# Fast pure-Python unit & plot smoke suite (< 10s, no Julia required)
+python -m unittest tests.test_plot_smoke tests.test_process_ctd_cnv tests.test_run_pipeline tests.test_parse_cr_table tests.test_fill_bottle_list
+
+# Julia DIVAnd variational interpolation contract test (requires Julia + DIVAnd.jl)
+python -m unittest tests.test_julia_divand_smoke
 ```
 
 ### Docker (No local Python or Julia setup)

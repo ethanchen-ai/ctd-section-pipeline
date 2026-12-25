@@ -188,35 +188,72 @@ def _fetch_url_text(url: str, timeout: int = 120) -> str:
             return resp.read().decode("utf-8", errors="replace")
 
 
+def _fetch_url_bytes(url: str, timeout: int = 120) -> bytes:
+    try:
+        import requests  # type: ignore
+
+        resp = requests.get(url, timeout=timeout)
+        resp.raise_for_status()
+        return resp.content
+    except ImportError:
+        req = urllib.request.Request(url, headers={"User-Agent": "ctd-section-pipeline/1.0"})
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read()
+
+
 def download_etopo_erddap(w: float, e: float, s: float, n: float, dest: Path) -> Path:
-    endpoints = [
+    nc_endpoints = [
         (
-            "NOAA ETOPO 2022 (15\")",
-            "https://coastwatch.pfeg.noaa.gov/erddap/griddap/ETOPO_2022_v1_15s.csv"
-            f"?z%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D",
-            25,
+            "NOAA CoastWatch GEBCO_2020 (15\")",
+            "https://coastwatch.pfeg.noaa.gov/erddap/griddap/GEBCO_2020.nc"
+            f"?elevation%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D",
+            45,
         ),
         (
-            "NOAA ETOPO1 (1') mirror",
-            "https://upwell.pfeg.noaa.gov/erddap/griddap/etopo180.csv"
-            f"?altitude%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D",
+            "NOAA CoastWatch SRTM15+ (15\")",
+            "https://coastwatch.pfeg.noaa.gov/erddap/griddap/srtm15plus.nc"
+            f"?z%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D",
             45,
         ),
     ]
-    text = ""
+    tmp_nc = dest.with_suffix(".tmp.nc")
     last_err: Exception | None = None
-    for label, url, tout in endpoints:
+    for label, url, tout in nc_endpoints:
         print(f"[Bathymetry] 下載 {label} : {url}", flush=True)
         try:
-            text = _fetch_url_text(url, timeout=tout)
-            if len([ln for ln in text.splitlines() if ln.strip()]) >= 3:
-                break
+            payload = _fetch_url_bytes(url, timeout=tout)
+            if len(payload) < 256:
+                raise ValueError("ERDDAP NetCDF 回傳內容過短")
+            tmp_nc.parent.mkdir(parents=True, exist_ok=True)
+            tmp_nc.write_bytes(payload)
+            lons, lats, z_grid = read_netcdf_grid(tmp_nc)
+            if z_grid.size == 0 or not np.any(np.isfinite(z_grid)):
+                raise ValueError("ERDDAP NetCDF 未包含有效高程數值")
+            return write_geotiff_grid(dest, lons, lats, z_grid)
         except Exception as err:
             last_err = err
-            print(f"[Bathymetry] {label} 連線失敗，嘗試備援鏡像: {err}", flush=True)
-            text = ""
-    if not text:
-        raise last_err or ValueError("所有 ERDDAP 地形鏡像皆無法下載")
+            print(f"[Bathymetry] {label} 下載失敗，嘗試備援: {err}", flush=True)
+        finally:
+            if tmp_nc.exists():
+                try:
+                    tmp_nc.unlink()
+                except OSError:
+                    pass
+
+    print(
+        "[Bathymetry] WARNING: 15 arc-sec GEBCO_2020/SRTM15+ endpoints failed; "
+        "falling back to coarse 1 arc-min NOAA ETOPO1!",
+        flush=True,
+    )
+    etopo1_url = (
+        "https://upwell.pfeg.noaa.gov/erddap/griddap/etopo180.csv"
+        f"?altitude%5B({s:.4f}):1:({n:.4f})%5D%5B({w:.4f}):1:({e:.4f})%5D"
+    )
+    print(f"[Bathymetry] 下載 NOAA ETOPO1 (1') : {etopo1_url}", flush=True)
+    try:
+        text = _fetch_url_text(etopo1_url, timeout=45)
+    except Exception as err:
+        raise (last_err or err)
 
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
     if len(lines) < 3:
@@ -254,13 +291,214 @@ def download_etopo_erddap(w: float, e: float, s: float, n: float, dest: Path) ->
     return write_geotiff_grid(dest, uniq_lons, uniq_lats, grid)
 
 
+def _detect_nc_var_names(keys: list[str], shapes: dict[str, tuple[int, ...]]) -> tuple[str, str, str]:
+    """Auto-detect (lon_name, lat_name, z_name) in a NetCDF file."""
+    lower_map = {k.lower(): k for k in keys}
+
+    def pick_1d(candidates: tuple[str, ...]) -> str | None:
+        for cand in candidates:
+            k = lower_map.get(cand)
+            if k and len(shapes.get(k, ())) == 1:
+                return k
+        return None
+
+    lon_name = pick_1d(("lon", "longitude", "x", "x_range"))
+    lat_name = pick_1d(("lat", "latitude", "y", "y_range"))
+    if not lon_name or not lat_name:
+        raise ValueError(f"NetCDF 檔案找不到經緯度 1D 變數 (現有變數: {keys})")
+
+    n_lon = shapes[lon_name][0]
+    n_lat = shapes[lat_name][0]
+    z_name: str | None = None
+    for cand in ("elevation", "z", "bathymetry", "altitude", "topo", "band1", "depth", "height"):
+        k = lower_map.get(cand)
+        if k and len(shapes.get(k, ())) == 2:
+            z_name = k
+            break
+    if not z_name:
+        for k in keys:
+            shp = shapes.get(k, ())
+            if len(shp) == 2 and shp in ((n_lat, n_lon), (n_lon, n_lat)):
+                z_name = k
+                break
+    if not z_name:
+        raise ValueError(f"NetCDF 檔案找不到 2D 高程變數 (現有變數: {keys})")
+    return lon_name, lat_name, z_name
+
+
+def _slice_1d_bounds(arr: np.ndarray, lo: float, hi: float) -> tuple[int, int, bool]:
+    """Return (start_idx, stop_idx_exclusive, reversed_flag) covering [lo, hi]."""
+    n = len(arr)
+    if n == 0:
+        return 0, 0, False
+    is_desc = n > 1 and arr[0] > arr[-1]
+    asc = arr[::-1] if is_desc else arr
+    i0 = max(0, int(np.searchsorted(asc, lo, side="left")) - 1)
+    i1 = min(n, int(np.searchsorted(asc, hi, side="right")) + 1)
+    if is_desc:
+        start = n - i1
+        stop = n - i0
+        return max(0, start), min(n, stop), True
+    return i0, i1, False
+
+
+def _apply_nc_attrs(z: np.ndarray, attrs: dict[str, Any]) -> np.ndarray:
+    arr = np.asarray(z, dtype=float)
+    for fv_key in ("_FillValue", "missing_value"):
+        if fv_key in attrs:
+            try:
+                fv = float(np.asarray(attrs[fv_key]).flat[0])
+                if math.isfinite(fv):
+                    arr[arr == fv] = np.nan
+            except (TypeError, ValueError):
+                pass
+    scale = float(np.asarray(attrs.get("scale_factor", 1.0)).flat[0])
+    offset = float(np.asarray(attrs.get("add_offset", 0.0)).flat[0])
+    if scale != 1.0 or offset != 0.0:
+        arr = arr * scale + offset
+    return arr
+
+
+def read_netcdf_grid(
+    nc_path: str | Path,
+    bbox: tuple[float, float, float, float] | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Read a 2D NetCDF elevation grid via h5py (NetCDF-4) or netCDF4/scipy (NetCDF-3)."""
+    p = Path(nc_path)
+
+    def _finalize(
+        lons_1d: np.ndarray,
+        lats_1d: np.ndarray,
+        z_2d: np.ndarray,
+        lon_rev: bool,
+        lat_rev: bool,
+        transpose: bool,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        if transpose:
+            z_2d = z_2d.T
+        if lat_rev:
+            lats_1d = lats_1d[::-1]
+            z_2d = z_2d[::-1, :]
+        if lon_rev:
+            lons_1d = lons_1d[::-1]
+            z_2d = z_2d[:, ::-1]
+        return lons_1d, lats_1d, z_2d
+
+    # 1. Native NetCDF-4 via h5py (zero GDAL)
+    try:
+        import h5py  # type: ignore
+
+        with h5py.File(p, "r") as ds:
+            keys = [k for k in ds.keys() if isinstance(ds[k], h5py.Dataset)]
+            shapes = {k: tuple(ds[k].shape) for k in keys}
+            lon_name, lat_name, z_name = _detect_nc_var_names(keys, shapes)
+            lons_full = np.asarray(ds[lon_name][:], dtype=float)
+            lats_full = np.asarray(ds[lat_name][:], dtype=float)
+
+            if bbox is not None:
+                w, e, s, n = bbox
+                x0, x1, lon_rev = _slice_1d_bounds(lons_full, w, e)
+                y0, y1, lat_rev = _slice_1d_bounds(lats_full, s, n)
+            else:
+                x0, x1, lon_rev = 0, len(lons_full), len(lons_full) > 1 and lons_full[0] > lons_full[-1]
+                y0, y1, lat_rev = 0, len(lats_full), len(lats_full) > 1 and lats_full[0] > lats_full[-1]
+
+            lons_sub = lons_full[x0:x1]
+            lats_sub = lats_full[y0:y1]
+            z_ds = ds[z_name]
+            transpose = z_ds.shape == (len(lons_full), len(lats_full)) and len(lons_full) != len(lats_full)
+            z_raw = z_ds[x0:x1, y0:y1] if transpose else z_ds[y0:y1, x0:x1]
+            z_sub = _apply_nc_attrs(z_raw, dict(z_ds.attrs))
+            return _finalize(lons_sub, lats_sub, z_sub, lon_rev, lat_rev, transpose)
+    except ImportError:
+        pass
+    except OSError:
+        # Not an HDF5/NetCDF-4 file; fall through to netCDF4 / scipy NetCDF-3
+        pass
+
+    # 2. Fallback: netCDF4
+    try:
+        import netCDF4  # type: ignore
+
+        with netCDF4.Dataset(p, "r") as ds:
+            keys = list(ds.variables.keys())
+            shapes = {k: tuple(ds.variables[k].shape) for k in keys}
+            lon_name, lat_name, z_name = _detect_nc_var_names(keys, shapes)
+            lons_full = np.asarray(ds.variables[lon_name][:], dtype=float)
+            lats_full = np.asarray(ds.variables[lat_name][:], dtype=float)
+            if bbox is not None:
+                w, e, s, n = bbox
+                x0, x1, lon_rev = _slice_1d_bounds(lons_full, w, e)
+                y0, y1, lat_rev = _slice_1d_bounds(lats_full, s, n)
+            else:
+                x0, x1, lon_rev = 0, len(lons_full), len(lons_full) > 1 and lons_full[0] > lons_full[-1]
+                y0, y1, lat_rev = 0, len(lats_full), len(lats_full) > 1 and lats_full[0] > lats_full[-1]
+            z_var = ds.variables[z_name]
+            transpose = z_var.shape == (len(lons_full), len(lats_full)) and len(lons_full) != len(lats_full)
+            z_raw = z_var[x0:x1, y0:y1] if transpose else z_var[y0:y1, x0:x1]
+            attrs = {ak: z_var.getncattr(ak) for ak in z_var.ncattrs()}
+            z_sub = _apply_nc_attrs(z_raw, attrs)
+            return _finalize(lons_full[x0:x1], lats_full[y0:y1], z_sub, lon_rev, lat_rev, transpose)
+    except ImportError:
+        pass
+    except OSError:
+        pass
+
+    # 3. Fallback: scipy.io.netcdf_file (NetCDF-3)
+    from scipy.io import netcdf_file  # type: ignore
+
+    with netcdf_file(str(p), "r", mmap=True) as ds:
+        keys = list(ds.variables.keys())
+        shapes = {k: tuple(ds.variables[k].shape) for k in keys}
+        lon_name, lat_name, z_name = _detect_nc_var_names(keys, shapes)
+        lons_full = np.asarray(ds.variables[lon_name][:], dtype=float)
+        lats_full = np.asarray(ds.variables[lat_name][:], dtype=float)
+        if bbox is not None:
+            w, e, s, n = bbox
+            x0, x1, lon_rev = _slice_1d_bounds(lons_full, w, e)
+            y0, y1, lat_rev = _slice_1d_bounds(lats_full, s, n)
+        else:
+            x0, x1, lon_rev = 0, len(lons_full), len(lons_full) > 1 and lons_full[0] > lons_full[-1]
+            y0, y1, lat_rev = 0, len(lats_full), len(lats_full) > 1 and lats_full[0] > lats_full[-1]
+        z_var = ds.variables[z_name]
+        transpose = z_var.shape == (len(lons_full), len(lats_full)) and len(lons_full) != len(lats_full)
+        z_raw = z_var[x0:x1, y0:y1] if transpose else z_var[y0:y1, x0:x1]
+        attrs = dict(getattr(z_var, "_attributes", {}))
+        z_sub = _apply_nc_attrs(z_raw, attrs)
+        return _finalize(lons_full[x0:x1], lats_full[y0:y1], z_sub, lon_rev, lat_rev, transpose)
+
+
+def _inspect_bathy_candidate(path: Path) -> tuple[float, float, float, float, float]:
+    """Return (lon_min, lon_max, lat_min, lat_max, dx_deg) for a .nc or .tif file."""
+    if path.suffix.lower() == ".nc":
+        try:
+            import h5py  # type: ignore
+
+            with h5py.File(path, "r") as ds:
+                keys = [k for k in ds.keys() if isinstance(ds[k], h5py.Dataset)]
+                shapes = {k: tuple(ds[k].shape) for k in keys}
+                lon_name, lat_name, _ = _detect_nc_var_names(keys, shapes)
+                lons = np.asarray(ds[lon_name][:], dtype=float)
+                lats = np.asarray(ds[lat_name][:], dtype=float)
+                dx = float(np.median(np.abs(np.diff(lons)))) if len(lons) > 1 else 1.0
+                return float(np.min(lons)), float(np.max(lons)), float(np.min(lats)), float(np.max(lats)), dx
+        except (ImportError, OSError):
+            lons, lats, _ = read_netcdf_grid(path)
+            dx = float(np.median(np.abs(np.diff(lons)))) if len(lons) > 1 else 1.0
+            return float(np.min(lons)), float(np.max(lons)), float(np.min(lats)), float(np.max(lats)), dx
+
+    glon, glat, _ = read_geotiff_grid(path)
+    dx = float(np.median(np.abs(np.diff(glon)))) if len(glon) > 1 else 1.0
+    return float(np.min(glon)), float(np.max(glon)), float(np.min(glat)), float(np.max(glat)), dx
+
+
 def _tif_covers_stations(tif_path: Path, st_lons: list[float], st_lats: list[float]) -> bool:
-    glon, glat, _ = read_geotiff_grid(tif_path)
+    lon_min, lon_max, lat_min, lat_max, _ = _inspect_bathy_candidate(tif_path)
     return (
-        float(np.min(glon)) <= min(st_lons)
-        and float(np.max(glon)) >= max(st_lons)
-        and float(np.min(glat)) <= min(st_lats)
-        and float(np.max(glat)) >= max(st_lats)
+        lon_min <= min(st_lons)
+        and lon_max >= max(st_lons)
+        and lat_min <= min(st_lats)
+        and lat_max >= max(st_lats)
     )
 
 
@@ -274,32 +512,61 @@ def ensure_bathymetry(cfg: dict[str, Any], pad: float = 0.5, force: bool = False
     s = math.floor((min(st_lats) - pad) * 4.0) / 4.0
     n = math.ceil((max(st_lats) + pad) * 4.0) / 4.0
 
-    cache_dir = os.environ.get("BATHYMETRY_CACHE_DIR", "").strip()
-    cached_tifs: list[str] = []
-    if cache_dir and os.path.isdir(cache_dir):
-        cached_tifs = [str(p) for p in sorted(Path(cache_dir).glob("*.tif"))]
-
-    candidates = [cfg.get("gebco_tif"), cfg.get("bathy_tif"), *cached_tifs]
-    for f in candidates:
-        if not force and f and isinstance(f, str) and not f.startswith("<") and Path(f).is_file():
-            try:
-                if _tif_covers_stations(Path(f), st_lons, st_lats):
-                    print(f"[Bathymetry] 優先使用本地地形檔: {f}", flush=True)
-                    return {"path": str(Path(f).resolve()), "source": "gebco", "stations": st}
-            except Exception:
-                continue
-
     out_dir = Path(cfg["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"n{n:.2f}_s{s:.2f}_w{w:.2f}_e{e:.2f}"
-    dest_etopo = out_dir / f"bathymetry_etopo2022_{tag}.tif"
 
-    if not force and dest_etopo.is_file():
-        return {"path": str(dest_etopo.resolve()), "source": "etopo2022", "stations": st}
+    cache_dir = os.environ.get("BATHYMETRY_CACHE_DIR", "").strip()
+    cached_files: list[str] = []
+    if cache_dir and os.path.isdir(cache_dir):
+        cache_p = Path(cache_dir)
+        cached_files = [str(p) for p in sorted([*cache_p.glob("*.nc"), *cache_p.glob("*.tif")])]
+
+    raw_candidates = [cfg.get("gebco_nc"), cfg.get("gebco_tif"), cfg.get("bathy_tif"), *cached_files]
+    valid_covering: list[tuple[float, int, Path]] = []
+    seen_resolved: set[Path] = set()
+    for order_idx, f in enumerate(raw_candidates):
+        if not f or not isinstance(f, str) or f.startswith("<"):
+            continue
+        p = Path(f)
+        if not p.is_file():
+            continue
+        rp = p.resolve()
+        if rp in seen_resolved:
+            continue
+        seen_resolved.add(rp)
+        if force and rp.parent == out_dir.resolve():
+            continue
+        try:
+            lon_min, lon_max, lat_min, lat_max, dx = _inspect_bathy_candidate(rp)
+            if (
+                lon_min <= w + 1e-6
+                and lon_max >= e - 1e-6
+                and lat_min <= s + 1e-6
+                and lat_max >= n - 1e-6
+            ):
+                valid_covering.append((dx, order_idx, rp))
+        except Exception:
+            continue
+
+    if valid_covering:
+        valid_covering.sort(key=lambda item: (item[0], item[1]))
+        best_dx, _, best_path = valid_covering[0]
+        if best_path.suffix.lower() == ".nc":
+            print(f"[Bathymetry] 讀取本地 NetCDF 地形檔 (dx={best_dx:.5f}°): {best_path}", flush=True)
+            lons_sub, lats_sub, z_sub = read_netcdf_grid(best_path, bbox=(w, e, s, n))
+            dest_tif = out_dir / "bathy.tif"
+            saved_tif = write_geotiff_grid(dest_tif, lons_sub, lats_sub, z_sub)
+            return {"path": str(saved_tif.resolve()), "source": "gebco", "stations": st}
+        print(f"[Bathymetry] 優先使用本地地形檔 (dx={best_dx:.5f}°): {best_path}", flush=True)
+        return {"path": str(best_path), "source": "gebco", "stations": st}
+
+    dest_bathy = out_dir / "bathy.tif"
+    if not force and dest_bathy.is_file() and _tif_covers_stations(dest_bathy, [w, e], [s, n]):
+        return {"path": str(dest_bathy.resolve()), "source": "gebco_erddap", "stations": st}
 
     try:
-        saved = download_etopo_erddap(w, e, s, n, dest_etopo)
-        return {"path": str(saved.resolve()), "source": "etopo2022", "stations": st}
+        saved = download_etopo_erddap(w, e, s, n, dest_bathy)
+        return {"path": str(saved.resolve()), "source": "gebco_erddap", "stations": st}
     except Exception as err:
         print(f"[Bathymetry] 遠端地形下載失敗，回退至 CR Table Bottom_Depth: {err}", flush=True)
         return {"path": None, "source": "cr_table_fallback", "stations": st}
@@ -320,6 +587,13 @@ def plot_station_map(
     from matplotlib.colors import BoundaryNorm, ListedColormap
     from matplotlib.ticker import FuncFormatter, MultipleLocator
 
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    from plot_style import FIGURE_DPI, SPINE_LW, apply_journal_rcparams, format_degree_tick, format_station_labels
+
+    apply_journal_rcparams()
+
     ord_key = (lambda r: r["Latitude"]) if x_axis_type == "lat" else (lambda r: r["Longitude"])
     st_sorted = sorted(st, key=ord_key)
     st_lons = np.array([float(r["Longitude"]) for r in st_sorted], dtype=float)
@@ -327,7 +601,7 @@ def plot_station_map(
     mean_lat = float(np.mean(st_lats)) if len(st_lats) > 0 else 25.0
     cos_lat = max(0.1, math.cos(math.radians(mean_lat)))
 
-    fig, ax = plt.subplots(figsize=(8.5, 6.2), dpi=300)
+    fig, ax = plt.subplots(figsize=(8.5, 6.2), dpi=FIGURE_DPI)
     bathy_depths = np.full(len(st_sorted), np.nan, dtype=float)
 
     if bathy_path and Path(bathy_path).is_file():
@@ -441,6 +715,10 @@ def plot_station_map(
     # Box-free sans-serif station labels offset perpendicularly from transect
     halo = [pe.withStroke(linewidth=2.6, foreground="white")]
     n_st = len(st_sorted)
+    st_labels = format_station_labels(
+        [r.get("Station") if r.get("Station") is not None else (r.get("Station_Cast") or "") for r in st_sorted],
+        [r.get("Cast", "") for r in st_sorted] if all("Station" in r for r in st_sorted) else None,
+    )
     for i, r in enumerate(st_sorted):
         if n_st >= 2:
             i0 = max(0, i - 1)
@@ -457,7 +735,7 @@ def plot_station_map(
 
         dx_pt = 9.0 * nx_v
         dy_pt = 9.0 * ny_v
-        lbl = str(r.get("Station_Cast") or f"St.{r.get('Station', '')}")
+        lbl = st_labels[i]
         ax.annotate(
             lbl,
             (st_lons[i], st_lats[i]),
@@ -477,11 +755,11 @@ def plot_station_map(
     tick_step = 0.5 if span_deg <= 4.0 else (1.0 if span_deg <= 10.0 else 2.0)
     ax.xaxis.set_major_locator(MultipleLocator(tick_step))
     ax.yaxis.set_major_locator(MultipleLocator(tick_step))
-    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: f"{abs(x):.1f}\u00b0{'E' if x >= 0 else 'W'}"))
-    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _pos: f"{abs(y):.1f}\u00b0{'N' if y >= 0 else 'S'}"))
+    ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: format_degree_tick(x, "x")))
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _pos: format_degree_tick(y, "y")))
     ax.tick_params(axis="both", which="major", direction="out", length=4, width=0.8, labelsize=9, color="#1a1a1a")
     for sp in ax.spines.values():
-        sp.set_linewidth(0.9)
+        sp.set_linewidth(SPINE_LW)
         sp.set_color("#1a1a1a")
     ax.grid(True, linestyle=":", linewidth=0.5, color="#334155", alpha=0.22, zorder=4.5)
 
@@ -540,7 +818,7 @@ def plot_station_map(
 
     fig.tight_layout()
     out_png.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_png, dpi=300, bbox_inches="tight", pad_inches=0.08, facecolor="white")
+    fig.savefig(out_png, dpi=FIGURE_DPI, bbox_inches="tight", pad_inches=0.08, facecolor="white")
     plt.close(fig)
     print(f"[Map] 已輸出測站航線圖: {out_png}", flush=True)
 
