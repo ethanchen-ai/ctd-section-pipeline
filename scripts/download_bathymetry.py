@@ -568,6 +568,13 @@ def ensure_bathymetry(
     s = math.floor((min(st_lats) - pad) * 4.0) / 4.0
     n = math.ceil((max(st_lats) + pad) * 4.0) / 4.0
 
+    script_dir = str(Path(__file__).resolve().parent)
+    if script_dir not in sys.path:
+        sys.path.insert(0, script_dir)
+    from plot_style import ensure_map_aspect_bbox
+
+    w, e, s, n = ensure_map_aspect_bbox(w, e, s, n)
+
     out_dir = Path(cfg["output_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -647,7 +654,15 @@ def plot_station_map(
     script_dir = str(Path(__file__).resolve().parent)
     if script_dir not in sys.path:
         sys.path.insert(0, script_dir)
-    from plot_style import FIGURE_DPI, SPINE_LW, apply_journal_rcparams, format_degree_tick, format_station_labels
+    from plot_style import (
+        FIGURE_DPI,
+        SPINE_LW,
+        apply_journal_rcparams,
+        choose_degree_tick_step,
+        ensure_map_aspect_bbox,
+        format_degree_tick,
+        format_station_labels,
+    )
 
     apply_journal_rcparams()
 
@@ -672,6 +687,7 @@ def plot_station_map(
 
         lon_min, lon_max = float(glon[0]), float(glon[-1])
         lat_min, lat_max = float(glat[0]), float(glat[-1])
+        lon_min, lon_max, lat_min, lat_max = ensure_map_aspect_bbox(lon_min, lon_max, lat_min, lat_max)
         ax.set_xlim(lon_min, lon_max)
         ax.set_ylim(lat_min, lat_max)
 
@@ -752,6 +768,7 @@ def plot_station_map(
         pad_y = max(0.3, (np.max(st_lats) - np.min(st_lats)) * 0.25)
         lon_min, lon_max = float(np.min(st_lons) - pad_x), float(np.max(st_lons) + pad_x)
         lat_min, lat_max = float(np.min(st_lats) - pad_y), float(np.max(st_lats) + pad_y)
+        lon_min, lon_max, lat_min, lat_max = ensure_map_aspect_bbox(lon_min, lon_max, lat_min, lat_max)
         ax.set_xlim(lon_min, lon_max)
         ax.set_ylim(lat_min, lat_max)
 
@@ -798,7 +815,10 @@ def plot_station_map(
     angles_deg = [45, 135, 315, 225, 90, 270, 0, 180, 22.5, 67.5, 112.5, 157.5, 202.5, 247.5, 292.5, 337.5]
     radii_pt = [14.0, 20.0, 28.0] if not connect_line else [12.0, 18.0, 26.0]
 
-    for i, r in enumerate(st_sorted):
+    label_order = [0, n_st - 1, *range(1, n_st - 1)] if n_st >= 2 else [0]
+    for i in label_order:
+        r = st_sorted[i]
+        is_endpoint = (i == 0 or i == n_st - 1)
         px_i, py_i = float(dots_pt[i, 0]), float(dots_pt[i, 1])
         lbl = st_labels[i]
         w_pt = max(24.0, len(lbl) * 6.0 + 4.0)
@@ -873,6 +893,8 @@ def plot_station_map(
                     best_choice = (dx_pt, dy_pt, ha, va, (bx0, by0, bx1, by1))
 
         dx_pt, dy_pt, ha, va, chosen_box = best_choice
+        if n_st > 10 and not is_endpoint and best_score >= 2500.0:
+            continue
         placed_boxes.append(chosen_box)
         ax.annotate(
             lbl,
@@ -890,10 +912,10 @@ def plot_station_map(
         )
 
     # Formatted degree tick labels & subtle graticule
-    span_deg = max(lon_max - lon_min, lat_max - lat_min)
-    tick_step = 0.5 if span_deg <= 4.0 else (1.0 if span_deg <= 10.0 else 2.0)
-    ax.xaxis.set_major_locator(MultipleLocator(tick_step))
-    ax.yaxis.set_major_locator(MultipleLocator(tick_step))
+    x_tick_step = choose_degree_tick_step(lon_max - lon_min)
+    y_tick_step = choose_degree_tick_step(lat_max - lat_min)
+    ax.xaxis.set_major_locator(MultipleLocator(x_tick_step))
+    ax.yaxis.set_major_locator(MultipleLocator(y_tick_step))
     ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _pos: format_degree_tick(x, "x")))
     ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _pos: format_degree_tick(y, "y")))
     ax.tick_params(axis="both", which="major", direction="out", length=4, width=0.8, labelsize=9, color="#1a1a1a")
