@@ -543,6 +543,43 @@ class TestPlotSmoke(unittest.TestCase):
                 self.assertTrue(ts_png.is_file())
                 self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
 
+    def test_download_bathymetry_cr_csv_overview_mode(self):
+        import download_bathymetry  # noqa: E402
+
+        cr_csv = self.out_dir / "cr_metadata.csv"
+        with cr_csv.open("w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["Station", "Cast", "Station_Cast", "Latitude", "Longitude", "Bottom_Depth"])
+            w.writerow(["2", "1", "2-1", 25.55, 121.80, 117.0])
+            w.writerow(["2", "2", "2-2", 25.56, 121.81, 118.0])
+            w.writerow(["3", "1", "3-1", 25.69, 121.38, 77.0])
+            w.writerow(["3", "2", "3-2", 25.70, 121.39, 76.0])
+            w.writerow(["4", "1", "4-1", 25.84, 121.03, 85.0])
+            w.writerow(["5", "1", "5-1", "", "", 90.0])
+
+        out_png = self.out_dir / "all_stations_map.png"
+        buf = io.StringIO()
+        with (
+            mock.patch.object(download_bathymetry, "download_etopo_erddap", side_effect=RuntimeError("offline unit test")),
+            mock.patch.object(download_bathymetry, "plot_station_map", wraps=download_bathymetry.plot_station_map) as spy_plot,
+            mock.patch.object(sys, "argv", ["download_bathymetry.py", "--cr-csv", str(cr_csv), "--out-png", str(out_png)]),
+            contextlib.redirect_stdout(buf),
+            contextlib.redirect_stderr(buf),
+        ):
+            rc = download_bathymetry.main()
+
+        self.assertEqual(rc, 0)
+        self.assertTrue(out_png.is_file())
+        self.assertGreater(out_png.stat().st_size, 0)
+        self.assertEqual(out_png.read_bytes()[:8], PNG_SIGNATURE)
+        self.assertFalse((self.out_dir / "station_check.csv").exists())
+        spy_plot.assert_called_once()
+        _, call_kwargs = spy_plot.call_args
+        self.assertIs(call_kwargs["connect_line"], False)
+        plotted_stations = spy_plot.call_args[0][1]
+        self.assertEqual([s["Station"] for s in plotted_stations], ["2", "3", "4"])
+        self.assertAlmostEqual(plotted_stations[0]["Latitude"], 25.55)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -630,8 +630,18 @@ def _render_section_panel(
             linestyle="--",
             color="#111111",
             linewidth=1.3,
+            label="1% PAR (Euphotic depth)",
             zorder=6.8,
         )
+        leg = ax.legend(
+            loc="lower right",
+            frameon=True,
+            facecolor="white",
+            framealpha=0.88,
+            edgecolor="#cccccc",
+            fontsize=7.8 if is_combined else 8.5,
+        )
+        leg.set_zorder(8)
 
     # Bottle sampling points overlay
     if bottle_pts is not None and len(bottle_pts) > 0:

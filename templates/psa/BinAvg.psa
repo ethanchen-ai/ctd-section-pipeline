@@ -16,7 +16,7 @@
   <ScansToOmit value="0" />
   <MinScansPerBin value="1" />
   <MaxScansPerBin value="2147483647" />
-  <CastToProcess value="2" high="2" low="0" initialValue="0" />
+  <CastToProcess value="1" high="2" low="0" initialValue="0" />
   <IncludeSurfaceBin value="0" />
   <SurfaceBinMinVal value="0.000000" />
   <SurfaceBinMaxVal value="0.000000" />

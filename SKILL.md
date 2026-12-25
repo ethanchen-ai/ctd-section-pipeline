@@ -24,7 +24,7 @@ End-to-end workflow that pairs raw Sea-Bird CTD casts with technician CR Table W
 ## Guardrails
 
 1. **CR Table coordinates take precedence.** Instrument NMEA coordinates and timestamps often drift or drop. Use the technician CR Table as the single source of truth.
-2. **Pre-flight map verification is mandatory.** Plot and show `station_map.png` and `station_check.csv` to the user and get confirmation before converting CTD casts.
+2. **Pre-flight map verification is mandatory.** Before asking the user to pick stations for a spatial section, run `download_bathymetry.py --cr-csv` to generate and show `all_stations_map.png` alongside Q1. After station selection, plot and show `station_map.png` and `station_check.csv` to the user and get confirmation before converting CTD casts.
 3. **One cast per station in spatial mode.** Each station in a spatial section takes exactly one downcast. Ask the user to pick one whenever a station has multiple casts.
 4. **Physical bounds.** Clamp Beam Transmission to a `100%` upper bound and clamp PAR, Fluorescence, and Dissolved Oxygen to a `0` lower bound.
 5. **Sea-Bird CLI flags.** Pass SBE CLI switches without colons (`/p"..." /c"..." /i"..." /o"..." /f"..." /s`) so Windows does not block on a modal dialog.
@@ -41,8 +41,10 @@ Run inspection before asking the user to confirm casts and parameters (`.docx` p
 ```powershell
 python "SKILL_DIR/scripts/parse_cr_table.py" --input "<cr_doc_path>" --output "<work_dir>/cr_metadata.csv" [--year 2026] [--work-type BCR]
 python "SKILL_DIR/scripts/process_ctd_cnv.py" --inspect "<ctd_dir>"
+python "SKILL_DIR/scripts/download_bathymetry.py" --cr-csv "<work_dir>/cr_metadata.csv" --out-png "<work_dir>/all_stations_map.png"
 ```
 - `parse_cr_table.py` strips internal spaces in DMM coordinates, carries forward omitted `Station`/`Date` cells with midnight rollover, filters `Work_Type` (default `BCR`; pass `ALL` to keep all rows), assigns Cast `1` to a single unnumbered station row, writes UTF-8 without BOM, and exits non-zero if 0 records are extracted.
+- When preparing to plot a spatial section and listing all available stations from `cr_metadata.csv`, you **MUST** run `download_bathymetry.py` with `--cr-csv "<work_dir>/cr_metadata.csv" --out-png "<work_dir>/all_stations_map.png"` and present `all_stations_map.png` (with a clickable `file:///` link) alongside Q1 so the user can visually pick stations for the transect.
 Ask the user to confirm casts, parameters, and X-axis projection using [`templates/preflight_questions_template.md`](./templates/preflight_questions_template.md), then write `job_config.json` following [`templates/job_config_template.json`](./templates/job_config_template.json). See [`references/guidelines.md`](./references/guidelines.md) for decision rules.
 
 ### 0.5. Bathymetry & Station Map

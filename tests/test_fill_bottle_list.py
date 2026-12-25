@@ -249,6 +249,55 @@ class TestFillBottleList(unittest.TestCase):
         self.assertIsNone(out_ws.cell(7, cols["temperature"]).value)
         self.assertIsNone(out_ws.cell(8, cols["temperature"]).value)
 
+    def test_allow_partial_skips_out_of_range_depth_with_warning(self):
+        partial_tpl = self.root / "partial_depth_template.xlsx"
+        wb = openpyxl.load_workbook(self.template_path)
+        ws = wb.active
+        # Keep only cast 2-1 rows (rows 2..4) and set row 2 depth to 5.0 m
+        ws.delete_rows(5, ws.max_row - 4)
+        cols_tpl = {c.value: c.column for c in ws[1]}
+        ws.cell(2, cols_tpl["Depth"]).value = 5.0
+        ws.cell(3, cols_tpl["Depth"]).value = 10.0
+        ws.cell(4, cols_tpl["Depth"]).value = 60.0
+        wb.save(partial_tpl)
+
+        prof_csv = self.root / "profiles_trimmed.csv"
+        with prof_csv.open("w", newline="", encoding="utf-8") as f:
+            writer = csv.writer(f)
+            writer.writerow([
+                "Station_Cast", "Station", "Cast", "Date", "Start_Time",
+                "Latitude", "Longitude", "Bottom_Depth", "Max_Cast_Depth", "Depth",
+                "temperature", "salinity", "fluorescence", "oxygen", "par", "beamTransmission",
+            ])
+            for z in (7.0, 10.0, 25.0, 65.0):
+                writer.writerow([
+                    "2-1", "2", "1", "2026-06-29", "0752",
+                    25.5495, 121.806833, 117.0, 65.0, z,
+                    26.0 - 0.1 * z, 34.0 + 0.01 * z, 0.5, 6.0, 500.0 / (1.0 + 0.1 * z), 90.0,
+                ])
+
+        out_xlsx = self.root / "partial_depth_filled.xlsx"
+        summary = fill_bottle_list.fill_bottle_workbook(
+            template_path=partial_tpl,
+            cr_csv=self.cr_csv,
+            profiles_csv=prof_csv,
+            output_path=out_xlsx,
+            allow_partial=True,
+        )
+        self.assertEqual(summary["filled_rows"], 2)
+        self.assertEqual(summary["skipped_rows"], 1)
+        self.assertEqual(len(summary["warnings"]), 1)
+        self.assertEqual(len(summary["out_of_range_rows"]), 1)
+        self.assertEqual(summary["out_of_range_rows"][0]["depth"], 5.0)
+
+        out_wb = openpyxl.load_workbook(out_xlsx)
+        out_ws = out_wb.active
+        cols = {c.value: c.column for c in out_ws[1]}
+        self.assertIsNone(out_ws.cell(2, cols["Date"]).value)
+        self.assertIsNone(out_ws.cell(2, cols["temperature"]).value)
+        self.assertIsNotNone(out_ws.cell(3, cols["temperature"]).value)
+        self.assertIsNotNone(out_ws.cell(4, cols["temperature"]).value)
+
 
 if __name__ == "__main__":
     unittest.main()

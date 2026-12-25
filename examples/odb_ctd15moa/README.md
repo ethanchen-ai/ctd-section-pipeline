@@ -9,7 +9,7 @@ A self-contained, de-identified 5-station NW→SE hydrographic transect across t
 - **DOI:** https://doi.org/10.5281/zenodo.7512112
 - **Citation:** Ocean Data Bank, National Science and Technology Council (https://www.odb.ntu.edu.tw/)
 - **License & Usage Note:** This example extracts only 5 representative grid points (a small local subset) for pipeline testing and demonstration without redistributing the full ODB database. Download the full CSV dataset from ODB (https://www.odb.ntu.edu.tw/ctd/ctd15moa/) and follow the ODB Data Use Regulations (https://www.odb.ntu.edu.tw/regulation/).
-- **Circulation & Multi-Stage Mixing Context:** Summer upstream reference envelopes in `references/ne_taiwan_upstream_summer_ts.csv` follow the SW-monsoon circulation (`Kuroshio` east of Taiwan 22.0–23.5°N, 122.0–122.25°E; `TSW` northern Taiwan Strait outflow 24.50–25.00°N, 120.00–120.50°E; conditional `CDW` Yangtze plume 30.5–31.75°N, plotted only when min observed salinity < 33.2 psu). Regional frontal mixing context follows Hsu et al. (2021, *JGR: Oceans*, `10.1029/2021JC017373`).
+- **Circulation & Multi-Stage Mixing Context:** Summer upstream reference envelopes in `references/ne_taiwan_upstream_summer_ts.csv` follow the SW-monsoon circulation (`Kuroshio` east of Taiwan 22.0–23.5°N, 122.0–122.25°E; `TSW` northern Taiwan Strait outflow 24.50–25.00°N, 120.00–120.50°E). Regional frontal mixing context follows Hsu et al. (2021, *JGR: Oceans*, `10.1029/2021JC017373`).
 
 ## Transect Stations (NW → SE, Equidistant $\Delta\text{lon}=+0.50^\circ$, $\Delta\text{lat}=-0.25^\circ$, ~57.3 km/step)
 
