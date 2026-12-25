@@ -14,7 +14,7 @@
   - 啟用 `ts_upstream_envelope` 時，繪製具半透明填色與清晰外框之上游水團參考包絡線，並於左下角嵌入具備真實 $1/\cos(\text{lat})$ 地理長寬比、海岸線、測站斷面與上游參考點位之位置小地圖。
 - **面板 (b) — 等密度面辣度 ($\pi$) 對位密異常 ($\sigma_\theta$)**（可由 `enable_spiciness_panel` 控制，預設為 `true`）：
   - 將水團溫鹽結構投影至正交之 $(\pi, \sigma_\theta)$ 座標系，使同一等密度面上的暖高鹽與冷低鹽水體差異能被直接量化區分。
-  - 於圖例中顯示各測站相對於上游水團包絡線之命中率與平均辣度異常。
+  - 面板圖例維持簡潔的純測站名稱 (`Stations`)，定量診斷數值則完整匯出至 CSV 報表。
 
 ---
 
@@ -31,17 +31,20 @@
 
 ---
 
-## 3. 上游參考包絡線與測站水團親和度量化
+## 3. 上游參考包絡線與連續等密度面異常診斷
 
 ### 包絡線建構（`build_upstream_envelopes`）
 - 讀取 `ts_upstream_ref_csv`（預設為 `references/ne_taiwan_upstream_summer_ts.csv`），依 `water_mass` 分組（支援任意自訂 `water_mass` 名稱，亦相容無 `water_mass` 欄位之舊版單一水團 CSV）。
-- 於各參考測站重疊之 $\sigma_\theta$ 區間內建立 100 點等間距密度網格並內插，逐密度層擷取 $[S_{\min}, S_{\max}]$ 與 $[\pi_{\min}, \pi_{\max}]$ 邊界，再以高斯核函數平滑化（`bw = 0.12`）。
+- 於各參考測站重疊之 $\sigma_\theta$ 區間內建立 100 點等間距密度網格並內插，逐密度層擷取 $[S_{\min}, S_{\max}]$ 、 $[\pi_{\min}, \pi_{\max}]$ 邊界與等密度面中位數曲線 ( $S_{\text{med}}, \pi_{\text{med}}$ )，再以高斯核函數平滑化（`bw = 0.12`）。
 - 當觀測最低鹽度 $\ge 33.20\text{ psu}$ 時，自動略過低鹽沖淡水羽流包絡線（`CDW` / `CCW_CDW`）。
 
-### 測站水團親和度計算（`compute_multi_wm_metrics`）
-針對每個測站（對深層／大洋水團如 `Kuroshio` 與 `SCSW`，當測站具備深層資料時僅評估 `Depth >= 50 m` 或 $\sigma_\theta \ge 23.0\text{ kg/m}^3$ 之觀測點）：
-- **包絡線命中率（`%`）**：測站觀測點落於該水團 $[S_{\min}(\sigma_\theta), S_{\max}(\sigma_\theta)]$ 包絡線內的比例。
-- **平均等密度面辣度異常 ($\Delta\pi$)**：測站 $\pi$ 相對於 `Kuroshio` $[\pi_{\min}(\sigma_\theta), \pi_{\max}(\sigma_\theta)]$ 包絡線之平均有號偏移量 (落於包絡線內記為 $0$)，用以量化相對於上游黑潮核心之淡化冷卻 ($\Delta\pi < 0$) 或增溫增鹽 ($\Delta\pi > 0$) 程度。
+### 連續等密度面異常計算（`compute_multi_wm_metrics`）
+針對 `env_stats` 中的每一組 `(Station_Cast, water_mass)` 配對，`plot_ts_diagram.py` 皆會於該測站與參考水團重疊之 $\sigma_\theta$ 區間內進行評估（不強制套用 `Depth >= 50 m` 門檻，使淺海測站能完整比對 `TSW` 等淺層水團，而深海測站亦能涵蓋完整的密度重疊範圍），並相對於該水團平滑後之中位數曲線計算連續異常指標：
+- **平均等密度面辣度異常 (`mean_dpi`, $\Delta\pi$)**： $\text{mean}(\pi_{\text{obs}}(\sigma_\theta) - \pi_{\text{med,ref}}(\sigma_\theta))$ ，用以量化沿等密度面之淡化冷卻 ( $\Delta\pi < 0$ ) 或增溫增鹽 ( $\Delta\pi > 0$ ) 程度。
+- **平均等密度面鹽度異常 (`mean_dS`, $\Delta S$)**： $\text{mean}(S_{\text{obs}}(\sigma_\theta) - S_{\text{med,ref}}(\sigma_\theta))$ 。
+- 將所有 `(Station_Cast, water_mass)` 組合（`Station_Cast`、`water_mass`、`n_points`、`sigma_min`、`sigma_max`、`mean_dpi`、`mean_dS`）匯出至 `output/ts_spiciness_metrics.csv`（若無重疊密度點位則記錄 `n_points = 0` 與 `NaN`）；面板 (b) 圖例則維持純測站名稱以保持版面清晰。
+
+> **科學方法說明**：上述指標（`mean_dpi`、`mean_dS`）為相對於指定基準水團中位數曲線的**連續等密度面異常診斷量**，並非質量守恆之水團混合比例；若需定量估算端元混合比例，應採用最佳多參數分析 (OMP) [6]。
 
 ---
 
@@ -52,3 +55,4 @@
 3. IOC, SCOR, and IAPSO (2010). *The international thermodynamic equation of seawater – 2010: Calculation and use of thermodynamic properties*. IOC Manuals and Guides No. 56, UNESCO.
 4. Fofonoff, N. P., & Millard, R. C. Jr. (1983). *Algorithms for computation of fundamental properties of seawater*. UNESCO Technical Papers in Marine Science No. 44.
 5. Bryden, H. L. (1973). New polynomials for thermal expansion, adiabatic temperature gradient and potential temperature of sea water. *Deep Sea Research and Oceanographic Abstracts*, 20(4), 401–408. https://doi.org/10.1016/0011-7471(73)90063-6
+6. Tomczak, M. (1981). A multi-parameter extension of temperature/salinity diagram techniques for the analysis of non-isopycnal mixing. *Progress in Oceanography*, 10(3), 147–171. https://doi.org/10.1016/0079-6611(81)90010-0

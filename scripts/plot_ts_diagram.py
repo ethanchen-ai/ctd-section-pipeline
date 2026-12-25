@@ -292,12 +292,14 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
                 "T_min": float(grp.loc[idx_min, "temperature"]),
                 "S_max": float(grp.loc[idx_max, "salinity"]),
                 "T_max": float(grp.loc[idx_max, "temperature"]),
+                "S_med": float(grp["salinity"].median()),
                 "pi_min": float(grp["spice"].min()),
                 "pi_max": float(grp["spice"].max()),
+                "pi_med": float(grp["spice"].median()),
             })
         env_stats = pd.DataFrame(rows_env).sort_values("sigma_theta").reset_index(drop=True)
         sg_arr = env_stats["sigma_theta"].to_numpy()
-        for col in ("S_min", "T_min", "S_max", "T_max", "pi_min", "pi_max"):
+        for col in ("S_min", "T_min", "S_max", "T_max", "S_med", "pi_min", "pi_max", "pi_med"):
             env_stats[col] = _ksmooth_normal(sg_arr, env_stats[col].to_numpy(), bw=0.12)
         env_stats["water_mass"] = wm
 
@@ -325,70 +327,60 @@ def build_upstream_envelopes(ref_path: Path) -> dict[str, Any] | None:
     }
 
 
-def compute_multi_wm_metrics(df: pd.DataFrame, env_stats: pd.DataFrame) -> pd.DataFrame:
-    """Compute per-station envelope hit percentages and Kuroshio dS / dPi offsets."""
+def compute_multi_wm_metrics(
+    df: pd.DataFrame,
+    env_stats: pd.DataFrame,
+) -> pd.DataFrame:
+    """Compute continuous isopycnal anomalies (mean_dpi, mean_dS) for every (Station_Cast, water_mass) pair."""
+    cols = ["Station_Cast", "water_mass", "n_points", "sigma_min", "sigma_max", "mean_dpi", "mean_dS"]
+    if env_stats is None or len(env_stats) == 0:
+        return pd.DataFrame(columns=cols)
+
     wms = list(env_stats["water_mass"].unique())
+    if not wms:
+        return pd.DataFrame(columns=cols)
+
     stations = sorted(df["Station_Cast"].unique())
     out_rows: list[dict[str, Any]] = []
 
     for stn in stations:
         sub_stn = df[df["Station_Cast"] == stn]
-        sub_deep = sub_stn[(sub_stn["Depth"] >= 50.0) | (sub_stn["sigma_theta"] >= 23.0)]
-        wm_hits: dict[str, float] = {}
-        kuro_ds = np.nan
-        kuro_dpi = np.nan
-
         for wm in wms:
             ewm = env_stats[env_stats["water_mass"] == wm].sort_values("sigma_theta")
-            eval_pts = sub_deep if (wm in {"Kuroshio", "SCSW"} and len(sub_deep) > 0) else sub_stn
-            sig_min = float(ewm["sigma_theta"].min())
-            sig_max = float(ewm["sigma_theta"].max())
-            eval_pts = eval_pts[(eval_pts["sigma_theta"] >= sig_min) & (eval_pts["sigma_theta"] <= sig_max)]
+            esig = ewm["sigma_theta"].to_numpy()
+            sig_lo = float(esig.min())
+            sig_hi = float(esig.max())
+            eval_pts = sub_stn[(sub_stn["sigma_theta"] >= sig_lo) & (sub_stn["sigma_theta"] <= sig_hi)]
+
             if len(eval_pts) == 0:
-                wm_hits[wm] = np.nan
+                out_rows.append({
+                    "Station_Cast": stn,
+                    "water_mass": wm,
+                    "n_points": 0,
+                    "sigma_min": np.nan,
+                    "sigma_max": np.nan,
+                    "mean_dpi": np.nan,
+                    "mean_dS": np.nan,
+                })
                 continue
 
-            esig = ewm["sigma_theta"].to_numpy()
-            s_lo = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["S_min"].to_numpy())
-            s_hi = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["S_max"].to_numpy())
-            sal = eval_pts["salinity"].to_numpy()
-            in_env = (sal >= s_lo) & (sal <= s_hi)
-            wm_hits[wm] = float(np.round(100.0 * np.mean(in_env)))
+            obs_sig = eval_pts["sigma_theta"].to_numpy()
+            pi_ref = np.interp(obs_sig, esig, ewm["pi_med"].to_numpy())
+            s_ref = np.interp(obs_sig, esig, ewm["S_med"].to_numpy())
+            dpi = eval_pts["spice"].to_numpy() - pi_ref
+            ds = eval_pts["salinity"].to_numpy() - s_ref
 
-            if wm == "Kuroshio":
-                ds = np.where(sal < s_lo, sal - s_lo, np.where(sal > s_hi, sal - s_hi, 0.0))
-                pi_lo = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["pi_min"].to_numpy())
-                pi_hi = np.interp(eval_pts["sigma_theta"].to_numpy(), esig, ewm["pi_max"].to_numpy())
-                sp = eval_pts["spice"].to_numpy()
-                dpi = np.where(sp < pi_lo, sp - pi_lo, np.where(sp > pi_hi, sp - pi_hi, 0.0))
-                kuro_ds = float(np.nanmean(ds))
-                kuro_dpi = float(np.nanmean(dpi))
+            out_rows.append({
+                "Station_Cast": stn,
+                "water_mass": wm,
+                "n_points": int(len(eval_pts)),
+                "sigma_min": float(np.min(obs_sig)),
+                "sigma_max": float(np.max(obs_sig)),
+                "mean_dpi": float(np.nanmean(dpi)),
+                "mean_dS": float(np.nanmean(ds)),
+            })
 
-        scsw_hit = np.nan
-        scsw_label = "TSWW"
-        for cand_wm in ("TSW", "SCSW", "TSWW"):
-            if cand_wm in wm_hits:
-                scsw_hit = wm_hits[cand_wm]
-                scsw_label = cand_wm
-                break
-
-        cdw_hit = np.nan
-        for cand_wm in ("CDW", "CCW_CDW"):
-            if cand_wm in wm_hits:
-                cdw_hit = wm_hits[cand_wm]
-                break
-
-        out_rows.append({
-            "Station_Cast": stn,
-            "kuro_hit": wm_hits.get("Kuroshio", np.nan),
-            "scsw_hit": scsw_hit,
-            "scsw_label": scsw_label,
-            "cdw_hit": cdw_hit,
-            "kuro_ds": kuro_ds,
-            "kuro_dpi": kuro_dpi,
-        })
-
-    return pd.DataFrame(out_rows)
+    return pd.DataFrame(out_rows, columns=cols)
 
 
 def _get_depth_cmap():
@@ -771,17 +763,19 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
     subtitle_txt = (f"{clim_label}  |  " if clim_label else "") + f"{n_casts} casts ({d_lo}-{d_hi} m)"
 
     if env_metrics is not None and len(env_metrics) > 0:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        metrics_file = out_dir / "ts_spiciness_metrics.csv"
+        env_metrics.to_csv(metrics_file, index=False, encoding="utf-8")
         metric_lines: list[str] = []
         for _, r in env_metrics.iterrows():
-            parts: list[str] = []
-            if np.isfinite(r["kuro_hit"]):
-                parts.append(f"KU={int(round(r['kuro_hit']))}% (dS={r['kuro_ds']:+.2f}, dPi={r['kuro_dpi']:+.2f})")
-            if np.isfinite(r["scsw_hit"]):
-                parts.append(f"{r['scsw_label']}={int(round(r['scsw_hit']))}%")
-            if np.isfinite(r["cdw_hit"]):
-                parts.append(f"CDW={int(round(r['cdw_hit']))}%")
-            metric_lines.append(f"{r['Station_Cast']} [{', '.join(parts)}]")
-        print(f"[T-S] Upstream Env. Hit Summary -> {' | '.join(metric_lines)}", flush=True)
+            if int(r["n_points"]) > 0 and np.isfinite(r["mean_dpi"]) and np.isfinite(r["mean_dS"]):
+                metric_lines.append(
+                    f"{r['Station_Cast']} vs {r['water_mass']} [n={int(r['n_points'])}, dPi={r['mean_dpi']:+.2f}, dS={r['mean_dS']:+.2f}]"
+                )
+            else:
+                metric_lines.append(f"{r['Station_Cast']} vs {r['water_mass']} [n=0]")
+        print(f"[T-S] Continuous Anomaly Summary -> {' | '.join(metric_lines)}", flush=True)
+        print(f"[T-S] 已輸出辣度異常指標: {metrics_file}", flush=True)
 
     # Create figure
     if enable_spiciness_panel:
@@ -902,16 +896,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
         for s_name, col in zip(extra_stns, _hue_palette(len(extra_stns))):
             stn_palette[s_name] = col
 
-        stn_leg_labels: dict[str, str] = {s: s for s in sorted(df["Station_Cast"].unique())}
-        if env_metrics is not None and len(env_metrics) > 0:
-            for _, r in env_metrics.iterrows():
-                scast = str(r["Station_Cast"])
-                if np.isfinite(r["kuro_dpi"]):
-                    tsw_part = f", {r['scsw_label']} {int(round(r['scsw_hit']))}%" if np.isfinite(r["scsw_hit"]) else ""
-                    stn_leg_labels[scast] = f"{scast} (KU {int(round(r['kuro_hit']))}%{tsw_part}, Δπ {r['kuro_dpi']:+.2f})"
-                elif np.isfinite(r["cdw_hit"]) or np.isfinite(r["scsw_hit"]):
-                    val_str = f"{int(round(r['scsw_hit']))}%" if np.isfinite(r["scsw_hit"]) else "-%"
-                    stn_leg_labels[scast] = f"{scast} ({r['scsw_label']} {val_str})"
+        sp_leg_title = "Stations"
 
         sp_min, sp_max = float(df["spice"].min()), float(df["spice"].max())
         if upstream_env is not None and len(upstream_env["sp_polygons"]) > 0:
@@ -956,7 +941,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
                 color=col,
                 linewidth=1.5,
                 alpha=0.92,
-                label=stn_leg_labels.get(stn_name, stn_name),
+                label=stn_name,
                 zorder=3,
             )
             surf = stn_labels[stn_labels["Station_Cast"] == stn_name]
@@ -975,7 +960,7 @@ def run_plot_ts_diagram(config_path: str | Path) -> str | None:
             sp.set_color("#1a1a1a")
 
         ax_sp.legend(
-            title="Stations (≥50 m / σθ≥23)",
+            title=sp_leg_title,
             loc="lower right",
             fontsize=7.6,
             title_fontsize=8.0,

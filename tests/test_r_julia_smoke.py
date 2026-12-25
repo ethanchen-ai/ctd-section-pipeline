@@ -512,10 +512,28 @@ class TestRJuliaSmoke(unittest.TestCase):
             timeout=120,
         )
         self.assertEqual(res_on.returncode, 0, msg=res_on.stderr)
-        self.assertIn("Upstream Env. Hit Summary", res_on.stdout + res_on.stderr)
+        self.assertIn("Continuous Anomaly Summary", res_on.stdout + res_on.stderr)
         ts_png = self.out_dir / "ts_diagram.png"
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+        metrics_csv = self.out_dir / "ts_spiciness_metrics.csv"
+        self.assertTrue(metrics_csv.is_file())
+        with metrics_csv.open("r", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            self.assertEqual(
+                reader.fieldnames,
+                ["Station_Cast", "water_mass", "n_points", "sigma_min", "sigma_max", "mean_dpi", "mean_dS"],
+            )
+            rows_on = list(reader)
+        self.assertEqual(len(rows_on), 4)
+        self.assertEqual({(r["Station_Cast"], r["water_mass"]) for r in rows_on}, {
+            ("N1-1", "Kuroshio"), ("N1-1", "TSW"),
+            ("N5-1", "Kuroshio"), ("N5-1", "TSW"),
+        })
+        n1_kuro = next(r for r in rows_on if r["Station_Cast"] == "N1-1" and r["water_mass"] == "Kuroshio")
+        self.assertTrue(int(n1_kuro["n_points"]) > 0)
+        self.assertLess(float(n1_kuro["mean_dpi"]), 0.0)
+        self.assertLess(float(n1_kuro["mean_dS"]), 0.0)
 
         legacy_ref = self.out_dir / "legacy_single_wm.csv"
         legacy_ref.write_text(
@@ -546,9 +564,10 @@ class TestRJuliaSmoke(unittest.TestCase):
             timeout=120,
         )
         self.assertEqual(res_single.returncode, 0, msg=res_single.stderr)
-        self.assertIn("Upstream Env. Hit Summary", res_single.stdout + res_single.stderr)
+        self.assertIn("Continuous Anomaly Summary", res_single.stdout + res_single.stderr)
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+        metrics_csv.unlink()
 
         ts_png.unlink()
         cfg_off = self.out_dir / "job_ts_env_off.json"
@@ -570,7 +589,8 @@ class TestRJuliaSmoke(unittest.TestCase):
             timeout=120,
         )
         self.assertEqual(res_off.returncode, 0, msg=res_off.stderr)
-        self.assertNotIn("Upstream Env. Hit Summary", res_off.stdout + res_off.stderr)
+        self.assertNotIn("Continuous Anomaly Summary", res_off.stdout + res_off.stderr)
+        self.assertFalse(metrics_csv.exists())
         self.assertTrue(ts_png.is_file())
 
         ts_png.unlink()
@@ -633,6 +653,110 @@ class TestRJuliaSmoke(unittest.TestCase):
         self.assertEqual(res_custom.returncode, 0, msg=res_custom.stderr)
         self.assertTrue(ts_png.is_file())
         self.assertEqual(ts_png.read_bytes()[:8], PNG_SIGNATURE)
+        self.assertTrue(metrics_csv.is_file())
+        with metrics_csv.open("r", encoding="utf-8") as f:
+            rows_custom = list(csv.DictReader(f))
+        self.assertEqual({(r["Station_Cast"], r["water_mass"]) for r in rows_custom}, {
+            ("N1-1", "Custom_Water_A"), ("N1-1", "Custom_Water_B"),
+            ("N5-1", "Custom_Water_A"), ("N5-1", "Custom_Water_B"),
+        })
+
+        # Multi-water-mass evaluation with spiciness panel enabled (clean station-only legend)
+        ts_png.unlink()
+        metrics_csv.unlink()
+        cfg_custom_sp = self.out_dir / "job_ts_custom_wm_sp.json"
+        cfg_custom_sp.write_text(
+            json.dumps({
+                "output_dir": str(self.out_dir),
+                "selected_params": ["temperature", "salinity"],
+                "ts_upstream_envelope": True,
+                "ts_upstream_ref_csv": str(custom_ref),
+                "enable_spiciness_panel": True,
+            }),
+            encoding="utf-8",
+        )
+        res_custom_sp = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "plot_ts_diagram.py"), "--config", str(cfg_custom_sp)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        self.assertEqual(res_custom_sp.returncode, 0, msg=res_custom_sp.stderr)
+        self.assertIn("Continuous Anomaly Summary", res_custom_sp.stdout + res_custom_sp.stderr)
+        self.assertTrue(ts_png.is_file())
+        self.assertTrue(metrics_csv.is_file())
+        with metrics_csv.open("r", encoding="utf-8") as f:
+            rows_custom_sp = list(csv.DictReader(f))
+        self.assertEqual(len(rows_custom_sp), 4)
+
+    def test_plot_ts_diagram_median_curve_continuous_anomalies(self):
+        import math  # noqa: E402
+        import plot_ts_diagram as ptd  # noqa: E402
+        import pandas as pd  # noqa: E402
+
+        custom_ref = self.out_dir / "unit_custom_ref.csv"
+        custom_ref.write_text(
+            "water_mass,station_id,lon,lat,depth,temperature,salinity\n"
+            "Alpha_WM,S1,120.0,20.0,10,26.0,34.00\n"
+            "Alpha_WM,S1,120.0,20.0,100,20.0,34.40\n"
+            "Alpha_WM,S1,120.0,20.0,200,14.0,34.60\n"
+            "Alpha_WM,S2,120.1,20.1,10,26.0,34.20\n"
+            "Alpha_WM,S2,120.1,20.1,100,20.0,34.60\n"
+            "Alpha_WM,S2,120.1,20.1,200,14.0,34.80\n"
+            "Beta_WM,B1,121.0,21.0,10,25.0,33.50\n"
+            "Beta_WM,B1,121.0,21.0,150,18.0,34.10\n"
+            "Beta_WM,B2,121.1,21.1,10,25.0,33.70\n"
+            "Beta_WM,B2,121.1,21.1,150,18.0,34.30\n"
+            "Cold_WM,C1,122.0,22.0,500,5.0,34.30\n"
+            "Cold_WM,C1,122.0,22.0,800,4.0,34.40\n"
+            "Cold_WM,C2,122.1,22.1,500,5.2,34.35\n"
+            "Cold_WM,C2,122.1,22.1,800,4.1,34.42\n",
+            encoding="utf-8",
+        )
+        env = ptd.build_upstream_envelopes(custom_ref)
+        self.assertIsNotNone(env)
+        stats = env["stats"]
+        self.assertIn("S_med", stats.columns)
+        self.assertIn("pi_med", stats.columns)
+        self.assertTrue((stats["S_med"] >= stats["S_min"] - 1e-9).all())
+        self.assertTrue((stats["S_med"] <= stats["S_max"] + 1e-9).all())
+
+        # Shallow shelf points (< 50 m) must still be evaluated against overlapping water masses
+        obs_df = pd.DataFrame({
+            "Station_Cast": ["STN-A", "STN-A", "STN-B", "STN-B"],
+            "Depth": [15.0, 30.0, 80.0, 140.0],
+            "temperature": [23.0, 21.0, 20.0, 17.0],
+            "salinity": [34.35, 34.45, 34.45, 34.55],
+        })
+        obs_df["sigma_theta"], obs_df["spice"] = ptd.compute_sigma_and_spice(
+            obs_df["salinity"].to_numpy(), obs_df["temperature"].to_numpy(), obs_df["Depth"].to_numpy()
+        )
+        metrics = ptd.compute_multi_wm_metrics(obs_df, stats)
+        self.assertEqual(
+            list(metrics.columns),
+            ["Station_Cast", "water_mass", "n_points", "sigma_min", "sigma_max", "mean_dpi", "mean_dS"],
+        )
+        self.assertEqual(len(metrics), 6)  # 2 stations x 3 water masses
+
+        row_a_alpha = metrics[(metrics["Station_Cast"] == "STN-A") & (metrics["water_mass"] == "Alpha_WM")].iloc[0]
+        self.assertEqual(int(row_a_alpha["n_points"]), 2)
+        self.assertTrue(math.isfinite(float(row_a_alpha["sigma_min"])))
+        self.assertTrue(math.isfinite(float(row_a_alpha["sigma_max"])))
+        self.assertNotAlmostEqual(float(row_a_alpha["mean_dS"]), 0.0, places=4)
+        self.assertNotAlmostEqual(float(row_a_alpha["mean_dpi"]), 0.0, places=4)
+
+        row_a_beta = metrics[(metrics["Station_Cast"] == "STN-A") & (metrics["water_mass"] == "Beta_WM")].iloc[0]
+        self.assertGreater(float(row_a_beta["mean_dS"]), float(row_a_alpha["mean_dS"]))
+
+        # Non-overlapping density range -> n_points=0 and NaN metrics
+        row_a_cold = metrics[(metrics["Station_Cast"] == "STN-A") & (metrics["water_mass"] == "Cold_WM")].iloc[0]
+        self.assertEqual(int(row_a_cold["n_points"]), 0)
+        self.assertTrue(math.isnan(float(row_a_cold["sigma_min"])))
+        self.assertTrue(math.isnan(float(row_a_cold["sigma_max"])))
+        self.assertTrue(math.isnan(float(row_a_cold["mean_dpi"])))
+        self.assertTrue(math.isnan(float(row_a_cold["mean_dS"])))
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,7 +14,7 @@ This document describes the scientific methodology and implementation of `script
   - Renders translucent, outlined upstream water-mass reference envelopes when `ts_upstream_envelope` is enabled, plus a lower-left geographic inset map with true $1/\cos(\text{lat})$ aspect ratio, coastlines, station transect, and upstream reference locations.
 - **Panel (b) — Isopycnal Spiciness ($\pi$) vs. $\sigma_\theta$** (optional via `enable_spiciness_panel`, default `true`):
   - Projects water-mass thermohaline structure onto orthogonal $(\pi, \sigma_\theta)$ coordinates so warm/salty vs. cool/fresh variations along the same isopycnal are directly separated.
-  - Displays per-station affinity metrics in the legend.
+  - Displays a clean station-only legend (`Stations`) to keep the plot uncluttered while quantitative diagnostics are exported to CSV.
 
 ---
 
@@ -31,17 +31,20 @@ This document describes the scientific methodology and implementation of `script
 
 ---
 
-## 3. Upstream Reference Envelopes & Station Affinity
+## 3. Upstream Reference Envelopes & Continuous Isopycnal Anomalies
 
 ### Envelope Construction (`build_upstream_envelopes`)
 - Reads `ts_upstream_ref_csv` (default `references/ne_taiwan_upstream_summer_ts.csv`), grouping profiles by `water_mass` (supports arbitrary custom `water_mass` names or legacy single-water-mass CSVs without a `water_mass` column).
-- Interpolates each reference station onto a common 100-point $\sigma_\theta$ grid over the overlapping density range across stations, extracts $[S_{\min}, S_{\max}]$ and $[\pi_{\min}, \pi_{\max}]$ bounds per isopycnal, and smooths the envelope boundaries with a Gaussian kernel (`bw = 0.12`).
+- Interpolates each reference station onto a common 100-point $\sigma_\theta$ grid over the overlapping density range across stations, extracts $[S_{\min}, S_{\max}]$, $[\pi_{\min}, \pi_{\max}]$ bounds, and per-isopycnal median curves ($S_{\text{med}}, \pi_{\text{med}}$), and smooths both envelope boundaries and median curves with a Gaussian kernel (`bw = 0.12`).
 - Conditionally skips low-salinity river-plume envelopes (`CDW` / `CCW_CDW`) when the minimum observed salinity is $\ge 33.20\text{ psu}$.
 
-### Station Affinity Quantification (`compute_multi_wm_metrics`)
-For each station (restricting deep/oceanic water masses such as `Kuroshio` and `SCSW` to `Depth >= 50 m` or $\sigma_\theta \ge 23.0\text{ kg/m}^3$ when available):
-- **Envelope Hit Percentage (`%`)**: Fraction of observations falling within the water mass's $[S_{\min}(\sigma_\theta), S_{\max}(\sigma_\theta)]$ envelope.
-- **Mean Isopycnal Spiciness Anomaly ($\Delta\pi$)**: Mean signed distance of station $\pi$ outside the `Kuroshio` $[\pi_{\min}(\sigma_\theta), \pi_{\max}(\sigma_\theta)]$ envelope ($0$ when inside), quantifying freshening/cooling ($\Delta\pi < 0$) or warming/salinification ($\Delta\pi > 0$) relative to the upstream core.
+### Continuous Isopycnal Anomaly Diagnostics (`compute_multi_wm_metrics`)
+For every `(Station_Cast, water_mass)` pair present in `env_stats`, `plot_ts_diagram.py` evaluates all observations falling within the overlapping $\sigma_\theta$ range of that reference water mass (without forcing a `Depth >= 50 m` cutoff so shallow shelf casts properly match shallow water masses such as `TSW` while deep casts span their full density overlap) and computes continuous anomalies against the water mass's smoothed median curve:
+- **Mean Isopycnal Spiciness Anomaly (`mean_dpi`, $\Delta\pi$)**: $\text{mean}(\pi_{\text{obs}}(\sigma_\theta) - \pi_{\text{med,ref}}(\sigma_\theta))$, quantifying freshening/cooling ($\Delta\pi < 0$) or warming/salinification ($\Delta\pi > 0$) along isopycnals.
+- **Mean Isopycnal Salinity Anomaly (`mean_dS`, $\Delta S$)**: $\text{mean}(S_{\text{obs}}(\sigma_\theta) - S_{\text{med,ref}}(\sigma_\theta))$.
+- Exports all `(Station_Cast, water_mass)` rows (`Station_Cast`, `water_mass`, `n_points`, `sigma_min`, `sigma_max`, `mean_dpi`, `mean_dS`) to `output/ts_spiciness_metrics.csv` alongside `ts_diagram.png` (recording `n_points = 0` and `NaN` for metrics when there is no density overlap). Panel (b) keeps a clean station-only legend.
+
+> **Scientific Note**: These metrics (`mean_dpi`, `mean_dS`) are **continuous isopycnal anomaly diagnostics** relative to a chosen reference median curve, not mass-conserving water-mass mixing fractions. Quantitative end-member mixing fractions require formal Optimum Multiparameter (OMP) analysis [6].
 
 ---
 
@@ -52,3 +55,4 @@ For each station (restricting deep/oceanic water masses such as `Kuroshio` and `
 3. IOC, SCOR, and IAPSO (2010). *The international thermodynamic equation of seawater – 2010: Calculation and use of thermodynamic properties*. IOC Manuals and Guides No. 56, UNESCO.
 4. Fofonoff, N. P., & Millard, R. C. Jr. (1983). *Algorithms for computation of fundamental properties of seawater*. UNESCO Technical Papers in Marine Science No. 44.
 5. Bryden, H. L. (1973). New polynomials for thermal expansion, adiabatic temperature gradient and potential temperature of sea water. *Deep Sea Research and Oceanographic Abstracts*, 20(4), 401–408. https://doi.org/10.1016/0011-7471(73)90063-6
+6. Tomczak, M. (1981). A multi-parameter extension of temperature/salinity diagram techniques for the analysis of non-isopycnal mixing. *Progress in Oceanography*, 10(3), 147–171. https://doi.org/10.1016/0079-6611(81)90010-0
