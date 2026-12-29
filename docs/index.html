@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CTD Section Pipeline — Automated Sea-Bird CTD Data Processing &amp; DIVAnd Section Plots</title>
+  <meta name="description" content="Open-source Python and Julia DIVAnd pipeline that turns raw Sea-Bird CTD casts and Word CR Tables into reproducible ODV-style ocean section plots and T-S diagrams.">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="CTD Section Pipeline — Automated Sea-Bird CTD Processing &amp; DIVAnd Plots">
+  <meta property="og:description" content="Turn raw Sea-Bird CTD casts and Word CR Tables into reproducible ODV-style ocean section plots and T-S diagrams locally with Python and Julia DIVAnd.">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="zh_TW">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="CTD Section Pipeline — Sea-Bird CTD Processing &amp; DIVAnd Plots">
+  <meta name="twitter:description" content="Reproducible Python + Julia DIVAnd workflow for Sea-Bird CTD section plots and T-S diagrams.">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "ctd-section-pipeline",
+    "description": "An agent skill and CLI pipeline that turns raw Sea-Bird CTD casts and CR Table metadata into publication-ready ocean section plots and T-S diagrams using Python and Julia DIVAnd.",
+    "url": "https://ethanchen-ai.github.io/ctd-section-pipeline/",
+    "codeRepository": "https://github.com/ethanchen-ai/ctd-section-pipeline",
+    "license": "https://opensource.org/licenses/MIT",
+    "programmingLanguage": ["Python", "Julia"],
+    "runtimePlatform": ["Windows", "Linux", "macOS", "Docker"],
+    "keywords": [
+      "CTD data processing",
+      "CTD section plot",
+      "Ocean Data View alternative",
+      "Sea-Bird CTD data processing",
+      "DIVAnd",
+      "oceanography"
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./">
+        <img class="brand-mark" src="favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="./" aria-current="page">Overview</a>
+        <a href="getting-started/">Getting Started</a>
+        <a href="gallery/">Gallery</a>
+        <a href="methods/">Methods</a>
+        <a href="odv-alternative/">ODV Alternative</a>
+        <a class="lang-switch" href="zh-tw/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero">
+      <div class="container">
+        <p class="eyebrow">Open-Source Oceanography · Python + Julia DIVAnd</p>
+        <h1>Reproducible CTD section plots from raw Sea-Bird casts.</h1>
+        <p class="hero-lead">
+          Automate Sea-Bird SBE Data Processing, Word Cruise Report (CR Table) metadata parsing,
+          and Julia <code>DIVAnd</code> 2D variational gridding in one local CLI and AI-agent workflow.
+          No manual GUI clicking, and no raw cruise data leaves your machine.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="getting-started/">Get started</a>
+          <a class="btn btn-secondary" href="gallery/">Explore ODB demo gallery</a>
+          <a class="btn btn-secondary" href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub Repository</a>
+        </div>
+
+        <figure class="hero-figure">
+          <div class="figure-scroll" tabindex="0" aria-label="Scrollable 3-panel CTD section plot">
+            <picture>
+              <source srcset="assets/img/section-960.webp 960w, assets/img/section-1800.webp 1800w" sizes="(max-width: 1152px) 100vw, 1152px" type="image/webp">
+              <img src="assets/img/section-1800.jpg" width="1800" height="372" alt="Three-panel ocean vertical section plot showing Temperature, Salinity, and potential density sigma-theta from stations St.1 to St.5 across the Northern Taiwan Shelf to Kuroshio transect, with dark charcoal seabed masking and ODV-style contours.">
+            </picture>
+          </div>
+          <div class="figure-pan-hint">
+            <span>Swipe horizontally to inspect all 3 panels (Temperature · Salinity · &sigma;<sub>&theta;</sub>)</span>
+            <a href="assets/img/section-1800.jpg">Full image</a>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>Northern Taiwan Shelf-to-Kuroshio 3-panel section</strong> (Temperature, Salinity, &sigma;<sub>&theta;</sub>)
+            generated from the 5-station <code>examples/odb_ctd15moa</code> subset using Julia <code>DIVAnd</code>
+            (<code>cpme_limit: 0.55</code>, <code>max_depth: 800 m</code>). Source: Ocean Data Bank
+            <code>ctd15moa</code> Summer Climatology (<a href="https://doi.org/10.5281/zenodo.7512112">DOI: 10.5281/zenodo.7512112</a>).
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Built for cruise oceanography and reproducible scripts</h2>
+          <p>
+            Every stage—from technician Word logs to 1 m downcast binning and variational gridding—runs
+            from a single declarative <code>job_config.json</code>.
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <article class="spec-item">
+            <h3>CR Table Metadata as Ground Truth</h3>
+            <p>
+              Parses technician <code>.docx</code> CR Tables natively across Windows, macOS, Linux, and Docker
+              (legacy <code>.doc</code> supported on Windows via Word COM). Corrects drifted NMEA coordinates,
+              handles midnight rollovers, and anchors seabed depth to shipboard soundings.
+            </p>
+          </article>
+
+          <article class="spec-item spec-item--teal">
+            <h3>Sea-Bird CLI Automation &amp; Guards</h3>
+            <p>
+              Runs the 7-step Sea-Bird SBE Data Processing chain (<code>standard_sbe</code>) or single-step
+              <code>datcnv_only</code> on Windows <code>.hex</code> + <code>.XMLCON</code> casts, with Win32 modal
+              dialog capture and <code>.XMLCON</code>-aware oxygen channel checks. Pre-converted <code>.cnv</code> files run anywhere, including Docker.
+            </p>
+          </article>
+
+          <article class="spec-item spec-item--teal">
+            <h3>Julia DIVAnd Variational Gridding</h3>
+            <p>
+              Uses the same sparse variational solver behind Ocean Data View, enforcing impermeable Neumann
+              seabed boundaries (<code>alphabc = 2</code>), CPME extrapolation masking, and automatic log-space
+              interpolation for <code>par</code> and <code>fluorescence</code>.
+            </p>
+          </article>
+
+          <article class="spec-item">
+            <h3>Unified Journal Plots &amp; Local Privacy</h3>
+            <p>
+              Produces combined and per-parameter sections, 15 arc-second GEBCO station maps, and T–S diagrams
+              with &sigma;<sub>&theta;</sub> isopycnals and regional upstream envelopes. All data processing and
+              plotting execute locally or in your own Docker container.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <h2>End-to-end workflow</h2>
+          <p>Four deterministic stages from raw instrument scans to publication-ready figures.</p>
+        </div>
+
+        <ol class="step-list">
+          <li>
+            <span class="step-num">STEP 01</span>
+            <h3>Parse &amp; Verify Stations</h3>
+            <p>Extract <code>cr_metadata.csv</code>, check cast files, and plot <code>station_map.png</code> over GEBCO bathymetry before gridding.</p>
+          </li>
+          <li>
+            <span class="step-num">STEP 02</span>
+            <h3>Convert &amp; Bin to 1 m</h3>
+            <p>Run Sea-Bird CLI modules on Windows <code>.hex</code> or ingest <code>.cnv</code> files, filter <code>bad_flag</code>, and export 1 m downcast profiles.</p>
+          </li>
+          <li>
+            <span class="step-num">STEP 03</span>
+            <h3>Interpolate with DIVAnd</h3>
+            <p>Solve 2D variational fields in Julia with sensor-specific correlation lengths and record overshoot diagnostics in <code>diva_diagnostics.json</code>.</p>
+          </li>
+          <li>
+            <span class="step-num">STEP 04</span>
+            <h3>Render Sections &amp; T–S</h3>
+            <p>Generate <code>section_ALL_combined.png</code>, individual parameter sections, and <code>ts_diagram.png</code> with unified <code>St.&lt;N&gt;</code> labels.</p>
+          </li>
+        </ol>
+
+        <figure class="figure-frame">
+          <img src="assets/img/workflow-en-1400.webp" width="1400" height="1031" loading="lazy" alt="End-to-end architecture diagram of CTD Section Pipeline showing CR Table parsing, Sea-Bird SBE conversion, GEBCO bathymetry download, Julia DIVAnd interpolation, and ODV-style plotting.">
+          <figcaption>
+            End-to-end pipeline orchestration via <code>scripts/run_pipeline.py</code>. Re-render figures in seconds with <code>--step plot</code>.
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>Try the public ODB demo in three commands</h2>
+          <p>
+            Test the full workflow locally using the included 5-station Northern Taiwan Shelf-to-Kuroshio
+            <code>odb_ctd15moa</code> dataset (requires Windows Sea-Bird CLI for <code>.hex</code>, or see <a href="getting-started/">Getting Started</a> for <code>.cnv</code> / Docker).
+          </p>
+        </div>
+
+<pre><code>git clone https://github.com/ethanchen-ai/ctd-section-pipeline.git
+cd ctd-section-pipeline
+python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary</code></pre>
+
+        <p>
+          Need a step-by-step setup for Windows <code>.hex</code> vs. Docker <code>.cnv</code>?
+          Read <a href="getting-started/">Getting Started</a> or compare workflows on <a href="odv-alternative/">CTD Section Pipeline as an ODV Alternative</a>.
+        </p>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <h2>Frequently asked questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details>
+            <summary>Can I run this on Linux or macOS without Windows Sea-Bird software?</summary>
+            <p>
+              Yes, when you start from pre-converted <code>.cnv</code> files and <code>.docx</code> CR Tables.
+              Windows Sea-Bird SBE Data Processing (<code>DatCnvW.exe</code> and the 7-step chain) is only
+              required when converting raw <code>.hex</code> + <code>.XMLCON</code> files.
+            </p>
+          </details>
+          <details>
+            <summary>How does it compare to Ocean Data View (ODV)?</summary>
+            <p>
+              ODV is an interactive desktop application for broad oceanographic exploration. This pipeline
+              uses the same <code>DIVAnd</code> variational gridding method in a scriptable Python + Julia
+              workflow suited for repeatable cruise batches, CI/CD, and AI-agent orchestration. See our
+              <a href="odv-alternative/">bounded ODV comparison</a>.
+            </p>
+          </details>
+          <details>
+            <summary>Are raw cruise observations sent to any external AI or cloud service?</summary>
+            <p>
+              No. All CTD file parsing, Julia <code>DIVAnd</code> interpolation, and Matplotlib plotting run
+              locally on your workstation or inside your local Docker container.
+            </p>
+          </details>
+          <details>
+            <summary>Where do I report bugs or check releases?</summary>
+            <p>
+              Use <a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a> for bug reports
+              and <a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a> for versioned updates.
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>
+            Open-source oceanographic workflow automating Sea-Bird CTD processing, CR Table parsing,
+            and Julia <code>DIVAnd</code> section plotting under the MIT License.
+          </p>
+        </div>
+        <div>
+          <h2>Documentation</h2>
+          <ul>
+            <li><a href="getting-started/">Getting Started</a></li>
+            <li><a href="gallery/">Demo Gallery</a></li>
+            <li><a href="methods/">Methods &amp; DIVAnd</a></li>
+            <li><a href="odv-alternative/">ODV Alternative</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Project</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub Repository</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="zh-tw/" hreflang="zh-Hant" lang="zh-Hant">繁體中文版</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">
+        Demo plots derived from Ocean Data Bank (NSTC) <code>ctd15moa</code> Summer Climatology
+        (<a href="https://www.odb.ntu.edu.tw/ctd/ctd15moa/">odb.ntu.edu.tw</a>,
+        <a href="https://doi.org/10.5281/zenodo.7512112">DOI: 10.5281/zenodo.7512112</a>). MIT License.
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

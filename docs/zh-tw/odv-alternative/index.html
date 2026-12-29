@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ocean Data View (ODV) 替代方案 — 自動化 CTD 斷面繪圖比較 | CTD Section Pipeline</title>
+  <meta name="description" content="客觀比較互動式桌面軟體 Ocean Data View (ODV) 與可重現的 Python + Julia DIVAnd 自動化 CTD 斷面管線之適用情境。">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="Ocean Data View (ODV) 替代方案 — 自動化 CTD 斷面繪圖比較">
+  <meta property="og:description" content="比較 Ocean Data View (ODV) 與 CTD Section Pipeline 在 DIVAnd 內插、Sea-Bird 自動化與重現性上的差異。">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:locale:alternate" content="en_US">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ODV 替代方案比較 — CTD Section Pipeline">
+  <meta name="twitter:description" content="客觀比較 Ocean Data View (ODV) 與 CTD Section Pipeline 的適用工作情境。">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "總覽", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/" },
+      { "@type": "ListItem", "position": 2, "name": "ODV 比較", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要內容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="主導覽">
+        <a href="../">總覽</a>
+        <a href="../getting-started/">快速開始</a>
+        <a href="../gallery/">範例圖庫</a>
+        <a href="../methods/">演算法與流程</a>
+        <a href="./" aria-current="page">ODV 比較</a>
+        <a class="lang-switch" href="../../odv-alternative/" hreflang="en" lang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="麵包屑導覽">
+          <ol>
+            <li><a href="../">總覽</a></li>
+            <li aria-current="page">ODV 比較</li>
+          </ol>
+        </nav>
+        <h1>可腳本化的 Ocean Data View (ODV) 替代方案</h1>
+        <p>
+          <a href="https://odv.awi.de/">Ocean Data View (ODV)</a> 與 <code>ctd-section-pipeline</code>
+          皆採用 <code>DIVAnd</code> 變分內插核心，兩者各自對應海洋水文工作流中的不同需求。
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>兩者的定位與差異</h2>
+        <p>
+          ODV 是成熟的互動式桌面軟體，擅長探索跨航次、跨儀器的大型海洋資料庫；
+          <code>ctd-section-pipeline</code> 則是專為「Sea-Bird CTD + 技術員 CR 表」重複性測線作業設計的自動化管線。
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>比較項目</th>
+                <th>Ocean Data View (ODV)</th>
+                <th>CTD Section Pipeline</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>操作介面</td>
+                <td>互動式桌面圖形介面（GUI）</td>
+                <td>宣告式 <code>job_config.json</code>、CLI 與 AI Agent Skill</td>
+              </tr>
+              <tr>
+                <td>空間內插核心</td>
+                <td>內建 DIVA / DIVAnd 變分內插</td>
+                <td>Julia <code>DIVAnd.jl</code>，含 CPME 遮罩與海床 Neumann 邊界</td>
+              </tr>
+              <tr>
+                <td>Sea-Bird <code>.hex</code> 與 CR 表</td>
+                <td>需人工轉檔並整理試算表後匯入</td>
+                <td>Windows 自動串接 7 步驟 SBE CLI，並原生解析 <code>.docx</code> CR 表</td>
+              </tr>
+              <tr>
+                <td>可重現性</td>
+                <td>透過 GUI 視圖檔與手動操作紀錄</td>
+                <td>版本控管的 JSON 設定、CSV 中繼檔與 <code>--step plot</code> 重繪</td>
+              </tr>
+              <tr>
+                <td>適用範圍</td>
+                <td>廣域海洋學探索（水瓶、Argo、錨錠、全球圖集）</td>
+                <td>Sea-Bird CTD 垂直斷面圖、GEBCO 測站圖與 T–S 溫鹽圖</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2>何時適合選擇 CTD Section Pipeline</h2>
+        <ul>
+          <li>需要定期將 Sea-Bird <code>.hex</code> 或 <code>.cnv</code> 與 Word 航次紀錄表整批轉為標準斷面圖。</li>
+          <li>需要可版控、可重跑、或能由 AI Agent 協助生成設定的航次報告與論文圖表流程。</li>
+          <li>希望在單一指令內完成 <code>bad_flag</code> 過濾、最少測站保護與對數空間光學內插。</li>
+        </ul>
+
+        <h2>何時適合繼續使用 ODV</h2>
+        <ul>
+          <li>需要互動式瀏覽大型跨航次集合、全球氣候態或非 CTD 類型的海洋觀測資料。</li>
+          <li>偏好以滑鼠點選測站與即時探索多維度水文散布關係。</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>開源 Python + Julia <code>DIVAnd</code> 水文斷面與 T–S 圖自動化管線。</p>
+        </div>
+        <div>
+          <h2>文件導覽</h2>
+          <ul>
+            <li><a href="../">總覽</a></li>
+            <li><a href="../getting-started/">快速開始</a></li>
+            <li><a href="../gallery/">範例圖庫</a></li>
+            <li><a href="../methods/">演算法與流程</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>專案連結</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub 儲存庫</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../../odv-alternative/" hreflang="en" lang="en">English Version</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License。Ocean Data View (ODV) 由德國 AWI 開發維護（<a href="https://odv.awi.de/">odv.awi.de</a>）。</div>
+    </div>
+  </footer>
+</body>
+</html>

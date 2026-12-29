@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CTD Section Pipeline — Sea-Bird CTD 自動化處理與 Julia DIVAnd 海洋斷面繪圖</title>
+  <meta name="description" content="開源 Python 與 Julia DIVAnd 水文自動化管線，將原始 Sea-Bird CTD 觀測檔與 Word CR 表轉為可重現的 ODV 風格海洋垂直斷面圖與 T-S 溫鹽圖。">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/styles.css">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="CTD Section Pipeline — Sea-Bird CTD 自動化處理與 DIVAnd 斷面繪圖">
+  <meta property="og:description" content="以本機 Python 與 Julia DIVAnd 自動化處理 Sea-Bird CTD 與 Word CR 表，產出可重現的海洋垂直斷面圖與 T-S 溫鹽圖。">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:locale:alternate" content="en_US">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="CTD Section Pipeline — Sea-Bird CTD 自動化與 DIVAnd 斷面繪圖">
+  <meta name="twitter:description" content="將 Sea-Bird CTD 原始觀測與 CR 表自動轉為出版級海洋垂直斷面圖與 T-S 溫鹽圖。">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareSourceCode",
+    "name": "ctd-section-pipeline",
+    "inLanguage": "zh-Hant",
+    "description": "結合 Python、Julia DIVAnd 與 Sea-Bird CLI 的開源海洋水文自動化管線，可從原始 CTD 觀測與 Word CR 表自動產出垂直斷面圖與 T-S 溫鹽圖。",
+    "url": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/",
+    "codeRepository": "https://github.com/ethanchen-ai/ctd-section-pipeline",
+    "license": "https://opensource.org/licenses/MIT",
+    "programmingLanguage": ["Python", "Julia"],
+    "runtimePlatform": ["Windows", "Linux", "macOS", "Docker"],
+    "keywords": [
+      "CTD 資料處理",
+      "CTD 垂直斷面圖",
+      "Ocean Data View 替代方案",
+      "Sea-Bird CTD 自動化",
+      "DIVAnd",
+      "海洋學繪圖"
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要內容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="./">
+        <img class="brand-mark" src="../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="主導覽">
+        <a href="./" aria-current="page">總覽</a>
+        <a href="getting-started/">快速開始</a>
+        <a href="gallery/">範例圖庫</a>
+        <a href="methods/">演算法與流程</a>
+        <a href="odv-alternative/">ODV 比較</a>
+        <a class="lang-switch" href="../" hreflang="en" lang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero">
+      <div class="container">
+        <p class="eyebrow">開源海洋水文工具 · Python + Julia DIVAnd</p>
+        <h1>從原始 Sea-Bird CTD 觀測，一鍵產出可重現的海洋斷面圖。</h1>
+        <p class="hero-lead">
+          將 Sea-Bird SBE Data Processing 轉檔、Word 航次紀錄表（CR Table）解析與 Julia
+          <code>DIVAnd</code> 二維變分內插整合為單一命令列與 AI Agent 工作流。所有原始水文數據全程留在本機運算。
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="getting-started/">快速開始</a>
+          <a class="btn btn-secondary" href="gallery/">瀏覽 ODB 範例圖庫</a>
+          <a class="btn btn-secondary" href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub 儲存庫</a>
+        </div>
+
+        <figure class="hero-figure">
+          <div class="figure-scroll" tabindex="0" aria-label="可左右捲動檢視的三面板 CTD 垂直斷面圖">
+            <picture>
+              <source srcset="../assets/img/section-960.webp 960w, ../assets/img/section-1800.webp 1800w" sizes="(max-width: 1152px) 100vw, 1152px" type="image/webp">
+              <img src="../assets/img/section-1800.jpg" width="1800" height="372" alt="北台灣陸棚至黑潮 5 站（St.1 至 St.5）之溫度、鹽度與位密 sigma-theta 三面板海洋垂直斷面圖，含深炭灰海床遮罩與 ODV 風格等值線。">
+            </picture>
+          </div>
+          <div class="figure-pan-hint">
+            <span>左右滑動檢視完整三面板（溫度 · 鹽度 · &sigma;<sub>&theta;</sub>）</span>
+            <a href="../assets/img/section-1800.jpg">開啟原圖</a>
+          </div>
+          <figcaption class="figure-caption">
+            <strong>北台灣陸棚至黑潮三面板垂直斷面圖</strong>（溫度、鹽度、&sigma;<sub>&theta;</sub>），由內附 5 站
+            <code>examples/odb_ctd15moa</code> 範例資料集經 Julia <code>DIVAnd</code> 內插產出（<code>cpme_limit: 0.55</code>、<code>max_depth: 800 m</code>）。
+            資料來源：國科會海洋學門資料庫（ODB）<code>ctd15moa</code> 夏季氣候態（<a href="https://doi.org/10.5281/zenodo.7512112">DOI: 10.5281/zenodo.7512112</a>）。
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>為航次水文作業與可重現研究設計</h2>
+          <p>
+            從技術員手抄 Word CR 表、1 公尺下放網格化到變分內插與期刊風格出圖，全部由一份
+            <code>job_config.json</code> 驅動。
+          </p>
+        </div>
+
+        <div class="grid-2">
+          <article class="spec-item">
+            <h3>以 CR Table 為空間與時間基準</h3>
+            <p>
+              支援 Windows、macOS、Linux 與 Docker 原生解析 <code>.docx</code> CR 表（舊版 <code>.doc</code> 於 Windows 透過 Word COM 解析），
+              自動校正儀器 NMEA 座標漂移、處理跨午夜日期，並以船載水深錨定海床。
+            </p>
+          </article>
+
+          <article class="spec-item spec-item--teal">
+            <h3>Sea-Bird CLI 自動化與防呆機制</h3>
+            <p>
+              Windows 原始 <code>.hex</code> + <code>.XMLCON</code> 支援 7 步驟 <code>standard_sbe</code> 標準鏈與快速
+              <code>datcnv_only</code> 模式，內建 Win32 彈窗攔截與溶氧感測器偵測；已轉檔之 <code>.cnv</code> 可於 Docker 跨平台執行。
+            </p>
+          </article>
+
+          <article class="spec-item spec-item--teal">
+            <h3>Julia DIVAnd 變分空間內插</h3>
+            <p>
+              採用與 Ocean Data View 相同的稀疏變分求解器，於海床強制施加不可穿透 Neumann 邊界條件（<code>alphabc = 2</code>），
+              支援 CPME 相對誤差遮罩，並對 <code>par</code> 與 <code>fluorescence</code> 自動採用對數空間內插。
+            </p>
+          </article>
+
+          <article class="spec-item">
+            <h3>統一期刊圖表樣式與本機隱私</h3>
+            <p>
+              自動產出合併與單參數斷面圖、15 角秒 GEBCO 測站地形圖，以及含 &sigma;<sub>&theta;</sub> 等密度線與上游水團包絡線的
+              T–S 溫鹽圖。所有計算皆於本機或本機 Docker 完成。
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <h2>四階段端到端工作流程</h2>
+          <p>從原始儀器掃描檔到出版級圖表的可重現自動化管線。</p>
+        </div>
+
+        <ol class="step-list">
+          <li>
+            <span class="step-num">步驟 01</span>
+            <h3>解析與測站空間確認</h3>
+            <p>擷取 <code>cr_metadata.csv</code>、檢查檔案完整性，並先繪製含 GEBCO 海床地形的 <code>station_map.png</code>。</p>
+          </li>
+          <li>
+            <span class="step-num">步驟 02</span>
+            <h3>轉檔與 1 公尺網格化</h3>
+            <p>於 Windows 執行 Sea-Bird CLI 轉換 <code>.hex</code> 或直接讀取 <code>.cnv</code>，濾除 <code>bad_flag</code> 後輸出 1 m 下放剖面。</p>
+          </li>
+          <li>
+            <span class="step-num">步驟 03</span>
+            <h3>Julia DIVAnd 內插</h3>
+            <p>依各感測器專屬相關長度進行二維變分分析，並於 <code>diva_diagnostics.json</code> 記錄過衝診斷。</p>
+          </li>
+          <li>
+            <span class="step-num">步驟 04</span>
+            <h3>繪製斷面與 T–S 圖</h3>
+            <p>輸出 <code>section_ALL_combined.png</code>、單參數斷面圖與 <code>ts_diagram.png</code>，全圖統一 <code>St.&lt;N&gt;</code> 標註。</p>
+          </li>
+        </ol>
+
+        <figure class="figure-frame">
+          <img src="../assets/img/workflow-zh-1400.webp" width="1400" height="1031" loading="lazy" alt="CTD Section Pipeline 端到端中文工作流程圖，展示 CR 表解析、Sea-Bird SBE 轉檔、GEBCO 地形下載、Julia DIVAnd 變分內插與 ODV 風格出圖。">
+          <figcaption>
+            透過 <code>scripts/run_pipeline.py</code> 調度完整流程；微調配色或圖表時僅需加上 <code>--step plot</code> 即可數秒重繪。
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <h2>三行指令執行 ODB 公開範例</h2>
+          <p>
+            使用專案內附之北台灣陸棚至黑潮 5 站 <code>odb_ctd15moa</code> 範例立即驗證本機環境
+            （<code>.hex</code> 範例需 Windows Sea-Bird CLI；使用 <code>.cnv</code> 或 Docker 請參閱<a href="getting-started/">快速開始</a>）。
+          </p>
+        </div>
+
+<pre><code>git clone https://github.com/ethanchen-ai/ctd-section-pipeline.git
+cd ctd-section-pipeline
+python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary</code></pre>
+
+        <p>
+          需要 Windows <code>.hex</code> 與 Docker <code>.cnv</code> 的詳細路徑說明？請前往<a href="getting-started/">快速開始指南</a>，
+          或閱讀 <a href="odv-alternative/">Ocean Data View 替代方案比較</a>。
+        </p>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container">
+        <div class="section-header">
+          <h2>常見問題（FAQ）</h2>
+        </div>
+
+        <div class="faq-list">
+          <details>
+            <summary>沒有安裝 Windows Sea-Bird 軟體時，可以在 Linux、macOS 或 Docker 執行嗎？</summary>
+            <p>
+              可以。只要提供已轉檔的 <code>.cnv</code> 檔案與 <code>.docx</code> 格式的 CR Table，即可於 Linux、macOS 或 Docker
+              原生執行全流程。Windows 版 Sea-Bird SBE Data Processing 僅在轉換原始 <code>.hex</code> + <code>.XMLCON</code> 時需要。
+            </p>
+          </details>
+          <details>
+            <summary>這套管線與 Ocean Data View（ODV）有什麼差異？</summary>
+            <p>
+              ODV 是功能完整的互動式桌面軟體，適合探索性海洋資料分析；本管線則將相同的 <code>DIVAnd</code> 核心演算法封裝為可重現的
+              Python + Julia 命令列與 AI Agent 自動化工作流，適合批次航次與標準化出圖。詳見<a href="odv-alternative/">客觀比較頁</a>。
+            </p>
+          </details>
+          <details>
+            <summary>未發表的航次原始觀測資料會上傳到雲端或外部 AI 服務嗎？</summary>
+            <p>
+              不會。所有 CTD 檔案解析、Julia <code>DIVAnd</code> 內插與 Matplotlib 繪圖皆在您的本機或本機 Docker 容器內執行。
+            </p>
+          </details>
+          <details>
+            <summary>如何回報問題或查看版本更新？</summary>
+            <p>
+              請至 <a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a> 回報錯誤或建議，
+              並於 <a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a> 查看版本發行紀錄。
+            </p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>
+            依 MIT License 釋出之開源海洋水文自動化工具，整合 Sea-Bird CTD 處理、CR 表解析與 Julia <code>DIVAnd</code> 斷面繪圖。
+          </p>
+        </div>
+        <div>
+          <h2>文件導覽</h2>
+          <ul>
+            <li><a href="getting-started/">快速開始</a></li>
+            <li><a href="gallery/">範例圖庫</a></li>
+            <li><a href="methods/">演算法與流程</a></li>
+            <li><a href="odv-alternative/">ODV 比較</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>專案連結</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub 儲存庫</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../" hreflang="en" lang="en">English Version</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">
+        範例圖表取自國科會海洋學門資料庫（ODB）<code>ctd15moa</code> 夏季氣候態
+        （<a href="https://www.odb.ntu.edu.tw/ctd/ctd15moa/">odb.ntu.edu.tw</a>，
+        <a href="https://doi.org/10.5281/zenodo.7512112">DOI: 10.5281/zenodo.7512112</a>）。MIT License。
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

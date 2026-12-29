@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>快速開始 — Windows Sea-Bird .hex 與 Docker .cnv 設定 | CTD Section Pipeline</title>
+  <meta name="description" content="了解如何在 Windows 使用 Sea-Bird SBE CLI 處理 .hex 原始檔，或透過 Docker 與跨平台環境執行 .cnv 水文斷面管線。">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="快速開始 — Windows Sea-Bird .hex 與 Docker .cnv 設定">
+  <meta property="og:description" content="依輸入格式選擇執行路徑：Windows Sea-Bird .hex 轉檔或 Docker 跨平台 .cnv 處理。">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:locale:alternate" content="en_US">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="快速開始 — CTD Section Pipeline">
+  <meta name="twitter:description" content="Windows Sea-Bird .hex 與 Docker .cnv 設定指南、job_config.json 與 AI Agent Skill 用法。">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "總覽", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/" },
+      { "@type": "ListItem", "position": 2, "name": "快速開始", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要內容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="主導覽">
+        <a href="../">總覽</a>
+        <a href="./" aria-current="page">快速開始</a>
+        <a href="../gallery/">範例圖庫</a>
+        <a href="../methods/">演算法與流程</a>
+        <a href="../odv-alternative/">ODV 比較</a>
+        <a class="lang-switch" href="../../getting-started/" hreflang="en" lang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="麵包屑導覽">
+          <ol>
+            <li><a href="../">總覽</a></li>
+            <li aria-current="page">快速開始</li>
+          </ol>
+        </nav>
+        <h1>快速開始</h1>
+        <p>
+          依據手邊的 CTD 檔案格式選擇合適的執行路徑：Windows 原始 <code>.hex</code> 轉檔，或 Docker / Linux / macOS
+          跨平台 <code>.cnv</code> 自動化流程。
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>1. 選擇執行路徑（Windows <code>.hex</code> vs. Docker <code>.cnv</code>）</h2>
+        <p>
+          Sea-Bird 的 <code>DatCnvW.exe</code> 與相關 CLI 模組為 Windows 專用執行檔，因此輸入檔案類型決定了執行環境：
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>輸入檔案格式</th>
+                <th>支援作業系統／環境</th>
+                <th>SBE 處理模式</th>
+                <th>CR Table 支援度</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>原始 <code>.hex</code> + <code>.XMLCON</code></td>
+                <td>Windows（需安裝 Sea-Bird SBE Data Processing）</td>
+                <td><code>standard_sbe</code>（7 步驟預設）或 <code>datcnv_only</code></td>
+                <td><code>.docx</code> 原生解析；舊版 <code>.doc</code> 需 Word COM</td>
+              </tr>
+              <tr>
+                <td>已轉檔 <code>.cnv</code></td>
+                <td>Windows、macOS、Linux 或 Docker</td>
+                <td>略過 Windows SBE CLI，直接讀取／網格化 <code>.cnv</code></td>
+                <td><code>.docx</code> 原生解析；<code>.doc</code> 需先轉為 CSV 或 <code>.docx</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>Windows 環境檢查：</strong>處理原始 <code>.hex</code> 前請先執行
+          <code>python scripts/ensure_seabird_cli.py --check</code>。實測航次建議使用預設
+          <code>sbe_processing_mode: "standard_sbe"</code>；預先平均之氣候態資料（如 <code>examples/odb_ctd15moa/job_config.json</code>）則設為
+          <code>"datcnv_only"</code>。
+        </div>
+
+        <h2>2. 單一資料夾航次設定</h2>
+        <p>
+          將手抄 CR 表（<code>.docx</code> 或 <code>.doc</code>）、CTD 檔案（<code>.hex</code>/<code>.XMLCON</code> 或
+          <code>.cnv</code>）及選填的本地 GEBCO NetCDF / GeoTIFF 放入同一個資料夾（例如 <code>./cruise_data</code>），並建立
+          <code>job_config.json</code>：
+        </p>
+
+<pre><code>{
+  "data_dir": "./cruise_data",
+  "selected_casts": ["6-2", "7-2", "8-2", "9-3", "10-2"]
+}</code></pre>
+
+        <p>執行完整管線，或僅快速重繪圖表：</p>
+
+<pre><code># 完整流程（CR 表 -> SBE/CNV -> 海床地形 -> Julia DIVAnd -> 出圖）
+python scripts/run_pipeline.py --config ./job_config.json
+
+# 僅重新繪圖（跳過轉檔與 DIVAnd，數秒完成）
+python scripts/run_pipeline.py --config ./job_config.json --step plot</code></pre>
+
+        <h2>3. 執行公開 ODB 範例</h2>
+        <p>
+          儲存庫內附以國科會海洋學門資料庫（ODB）<code>ctd15moa</code> 夏季氣候態製作的 5 站北台灣陸棚至黑潮
+          <code>.hex</code> + <code>.XMLCON</code> 範例：
+        </p>
+
+<pre><code>python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary</code></pre>
+
+        <p>
+          因範例採用原始 <code>.hex</code> 檔，執行 <code>--step all</code> 時會於 Windows 呼叫
+          <code>DatCnvW.exe</code>（<code>datcnv_only</code> 模式）。若要在任何作業系統單獨測試 Word CR 表解析，可執行：
+        </p>
+
+<pre><code>python scripts/parse_cr_table.py --input examples/odb_ctd15moa/ODB-CTD15MOA-CR.docx --year 2025 --output cr_parsed_check.csv</code></pre>
+
+        <h2>4. Docker 容器化工作流（適用 <code>.cnv</code>）</h2>
+        <p>
+          若不想在本機安裝 Python 與 Julia，可直接使用專案內的 <code>compose.yml</code>：
+        </p>
+
+<pre><code>docker compose up --build</code></pre>
+
+        <p>
+          Linux 容器無法執行 Windows 版 <code>DatCnvW.exe</code>，使用 Docker 時請提供已轉好的
+          <code>.cnv</code> 檔案與 <code>.docx</code> CR 表（或預先擷取之 <code>cr_metadata.csv</code>）。
+        </p>
+
+        <h2>5. 作為 AI Agent Skill 使用</h2>
+        <p>
+          將專案複製至 Agent Skills 目錄，並讓支援自訂 Skill 的 AI 助理讀取 <code>SKILL.md</code> 與
+          <code>templates/preflight_questions_template.md</code>。AI 會協助確認測站、參數與投影設定，實際觀測運算全程留在本機執行。
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>開源 Python + Julia <code>DIVAnd</code> 水文斷面與 T–S 圖自動化管線。</p>
+        </div>
+        <div>
+          <h2>文件導覽</h2>
+          <ul>
+            <li><a href="../">總覽</a></li>
+            <li><a href="../gallery/">範例圖庫</a></li>
+            <li><a href="../methods/">演算法與流程</a></li>
+            <li><a href="../odv-alternative/">ODV 比較</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>專案連結</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub 儲存庫</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../../getting-started/" hreflang="en" lang="en">English Version</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License。全程本機運算，未發表的航次原始觀測不會上傳至外部服務。</div>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>演算法與流程 — Sea-Bird SBE 處理、品質檢核與 Julia DIVAnd | CTD Section Pipeline</title>
+  <meta name="description" content="深入介紹 Sea-Bird 七步驟 CLI 自動化、防呆品質檢核泳道，以及 Julia DIVAnd 二維變分空間內插與 CPME 遮罩參數。">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="演算法與流程 — Sea-Bird SBE 處理、品質檢核與 Julia DIVAnd">
+  <meta property="og:description" content="解析 Sea-Bird CLI 七步驟整合、自動化防呆檢核，以及 Julia DIVAnd 二維變分空間內插參數設定。">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:locale:alternate" content="en_US">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="演算法與流程 — CTD Section Pipeline">
+  <meta name="twitter:description" content="Sea-Bird 7 步驟 CLI 鏈、自動化品管防呆與 Julia DIVAnd 變分內插參數解析。">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "總覽", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/" },
+      { "@type": "ListItem", "position": 2, "name": "演算法與流程", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要內容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="主導覽">
+        <a href="../">總覽</a>
+        <a href="../getting-started/">快速開始</a>
+        <a href="../gallery/">範例圖庫</a>
+        <a href="./" aria-current="page">演算法與流程</a>
+        <a href="../odv-alternative/">ODV 比較</a>
+        <a class="lang-switch" href="../../methods/" hreflang="en" lang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="麵包屑導覽">
+          <ol>
+            <li><a href="../">總覽</a></li>
+            <li aria-current="page">演算法與流程</li>
+          </ol>
+        </nav>
+        <h1>演算法與品質檢核流程</h1>
+        <p>
+          深入了解 Sea-Bird SBE Data Processing 自動化整合、防呆品管機制，以及 Julia <code>DIVAnd</code> 二維變分內插設定。
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>1. Sea-Bird SBE Data Processing 整合</h2>
+        <p>
+          在 Windows 處理原始 <code>.hex</code> + <code>.XMLCON</code> 觀測檔時，<code>scripts/process_ctd_cnv.py</code>
+          透過 <code>sbe_processing_mode</code> 支援兩種模式：
+        </p>
+        <ul>
+          <li>
+            <strong><code>standard_sbe</code>（預設）：</strong>依序執行 7 步驟 Sea-Bird CLI 鏈
+            （<code>DatCnvW</code> &rarr; <code>FilterW</code> &rarr; <code>AlignCTDW</code> &rarr;
+            <code>CellTMW</code> &rarr; <code>LoopEditW</code> &rarr; <code>DeriveW</code> &rarr; <code>BinAvgW</code>），
+            預設採用 <code>templates/psa/</code> 或以 <code>sbe_psa_dir</code> 指定自訂設定目錄。
+          </li>
+          <li>
+            <strong><code>datcnv_only</code>：</strong>僅執行單步 <code>DatCnvW.exe</code> 轉檔後由 Python 執行下放濾除與
+            1 m 網格化，適用於已預先平均之氣候態資料（如 <code>examples/odb_ctd15moa/job_config.json</code>）。
+          </li>
+        </ul>
+        <p>
+          所有 SBE 模組皆以不含冒號的參數呼叫（<code>/p"..." /c"..." /i"..." /o"..." /f"..." /s</code>），並搭配逾時保護與純 Python
+          <code>ctypes</code> Win32 彈窗攔截（<code>#32770</code>），避免 GUI 錯誤視窗卡死管線。執行前亦會檢查
+          <code>.XMLCON</code> 感測器清單，若無 SBE 43 溶氧感測器則自動略過對應欄位。
+        </p>
+
+        <h2>2. 自動化品質檢核與防呆機制</h2>
+        <p>
+          進入 Julia <code>DIVAnd</code> 前，管線會讀取標頭 <code># bad_flag</code> 並將異常值轉為 <code>NaN</code>，
+          同時檢查 <code># binavg_bintype</code> 與 <code># binavg_binsize</code> 避免重複網格化 1 m 檔案；若有效測站不足 2 站則立即中止。
+        </p>
+        <figure class="figure-frame">
+          <img src="../../assets/img/checks-swimlane-1200.webp" width="1200" height="1140" loading="lazy" alt="CTD Section Pipeline 自動化品質檢核與防呆泳道圖，涵蓋 CR 表檢核、Sea-Bird CLI 前置檢查、bad_flag 濾除、最少測站數保護與 DIVAnd 診斷。">
+          <figcaption>
+            從 CR 表解析、Sea-Bird 轉檔到 <code>DIVAnd</code> 內插之完整防呆檢核流程。
+          </figcaption>
+        </figure>
+
+        <h2>3. Julia DIVAnd 二維變分空間內插</h2>
+        <p>
+          <code>scripts/run_divand_section.jl</code> 採用 <code>DIVAnd.jl</code>（Barth et al., 2014，
+          <a href="https://doi.org/10.5194/gmd-7-225-2014">DOI: 10.5194/gmd-7-225-2014</a>），以 <em>O(M)</em> 稀疏線性求解器最小化變分代價泛函：
+        </p>
+        <ul>
+          <li><strong>不可穿透海床邊界：</strong>於 GEBCO / CR 表錨定的海床遮罩施加 Neumann 邊界條件（<code>alphabc = 2</code>），防止水文數值滲入海底地形。</li>
+          <li><strong>CPME 相對誤差遮罩：</strong>外插誤差超過 <code>cpme_limit</code>（預設 <code>0.35</code>；5 站 ODB 範例設為 <code>0.55</code>）之區域自動遮罩，呈現自然圓弧邊界。</li>
+          <li><strong>對數空間內插與診斷：</strong><code>par</code> 與 <code>fluorescence</code> 自動採用對數空間 <code>DIVAnd</code>，並於 <code>diva_diagnostics.json</code> 區分 <code>physical_violation</code> 與 <code>mild_overshoot</code>。</li>
+        </ul>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>水文參數</th>
+                <th>水平長度比 <code>len_x_ratio</code></th>
+                <th>垂直長度 <code>len_y_m</code></th>
+                <th>誤差比 <code>epsilon2</code></th>
+                <th>物理意義</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>溫度 (Temperature)</td>
+                <td><code>0.24</code> (&le;6 站) / <code>0.15</code> (&gt;6)</td>
+                <td><code>15.0 m</code></td>
+                <td><code>0.02</code></td>
+                <td>對應 ODV SNR = 50，保留銳利斜溫層梯度。</td>
+              </tr>
+              <tr>
+                <td>鹽度 (Salinity)</td>
+                <td><code>0.24</code> (&le;6 站) / <code>0.15</code> (&gt;6)</td>
+                <td><code>20.0 m</code></td>
+                <td><code>0.05</code></td>
+                <td>反映大尺度水團平流並穩定鹽度核心。</td>
+              </tr>
+              <tr>
+                <td>螢光／光合有效輻射</td>
+                <td><code>0.24</code> (&le;6 站) / <code>0.15</code> (&gt;6)</td>
+                <td><code>18.0 m</code></td>
+                <td><code>0.05</code></td>
+                <td>對數空間抑制 1 m 雜訊並保留次表層葉綠素極大值層。</td>
+              </tr>
+              <tr>
+                <td>溶氧 (Dissolved Oxygen)</td>
+                <td><code>0.24</code> (&le;6 站) / <code>0.15</code> (&gt;6)</td>
+                <td><code>20.0 m</code></td>
+                <td><code>0.05</code></td>
+                <td>解析表層飽和層與深層低氧帶（OMZ）。</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>開源 Python + Julia <code>DIVAnd</code> 水文斷面與 T–S 圖自動化管線。</p>
+        </div>
+        <div>
+          <h2>文件導覽</h2>
+          <ul>
+            <li><a href="../">總覽</a></li>
+            <li><a href="../getting-started/">快速開始</a></li>
+            <li><a href="../gallery/">範例圖庫</a></li>
+            <li><a href="../odv-alternative/">ODV 比較</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>專案連結</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub 儲存庫</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../../methods/" hreflang="en" lang="en">English Version</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License。參考文獻：Barth et al. (2014), Geoscientific Model Development, 10.5194/gmd-7-225-2014。</div>
+    </div>
+  </footer>
+</body>
+</html>

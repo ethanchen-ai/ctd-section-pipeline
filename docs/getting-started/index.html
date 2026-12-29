@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Getting Started — Sea-Bird CTD Processing &amp; Docker Setup | CTD Section Pipeline</title>
+  <meta name="description" content="Install Python, Julia, and Sea-Bird SBE Data Processing for Windows .hex casts, or run pre-converted .cnv files in Docker and Linux.">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="Getting Started — Sea-Bird CTD Processing &amp; Docker Setup">
+  <meta property="og:description" content="Choose the right execution route: Windows Sea-Bird .hex conversion or cross-platform .cnv processing with Docker.">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="zh_TW">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Getting Started — CTD Section Pipeline">
+  <meta name="twitter:description" content="Windows Sea-Bird .hex vs. Docker .cnv setup, job_config.json, and AI Agent Skill usage.">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Overview", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/" },
+      { "@type": "ListItem", "position": 2, "name": "Getting Started", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="../">Overview</a>
+        <a href="./" aria-current="page">Getting Started</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../methods/">Methods</a>
+        <a href="../odv-alternative/">ODV Alternative</a>
+        <a class="lang-switch" href="../zh-tw/getting-started/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="../">Overview</a></li>
+            <li aria-current="page">Getting Started</li>
+          </ol>
+        </nav>
+        <h1>Getting Started</h1>
+        <p>
+          Choose the right execution route for your CTD files—Windows raw <code>.hex</code> conversion or
+          cross-platform <code>.cnv</code> processing in Docker, Linux, or macOS.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>1. Choose your execution route</h2>
+        <p>
+          Sea-Bird's <code>DatCnvW.exe</code> and companion CLI modules are Windows-only executables.
+          Your input format determines which environment you need:
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Input Format</th>
+                <th>Supported OS / Runtime</th>
+                <th>SBE Processing Mode</th>
+                <th>CR Table Support</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Raw <code>.hex</code> + <code>.XMLCON</code></td>
+                <td>Windows (with Sea-Bird SBE Data Processing)</td>
+                <td><code>standard_sbe</code> (7-step default) or <code>datcnv_only</code></td>
+                <td><code>.docx</code> native; legacy <code>.doc</code> via Word COM</td>
+              </tr>
+              <tr>
+                <td>Pre-converted <code>.cnv</code></td>
+                <td>Windows, macOS, Linux, or Docker</td>
+                <td>Bypasses Windows SBE CLI; bins/reads <code>.cnv</code> directly</td>
+                <td><code>.docx</code> native; legacy <code>.doc</code> pre-converted to CSV/<code>.docx</code></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout">
+          <strong>Verify Sea-Bird CLI on Windows:</strong> Run
+          <code>python scripts/ensure_seabird_cli.py --check</code> before processing raw <code>.hex</code> casts.
+          Use <code>sbe_processing_mode: "standard_sbe"</code> for raw field casts and
+          <code>"datcnv_only"</code> for pre-averaged datasets such as <code>examples/odb_ctd15moa/job_config.json</code>.
+        </div>
+
+        <h2>2. Single-folder cruise setup</h2>
+        <p>
+          Place your technician CR Table (<code>.docx</code> or <code>.doc</code>), CTD files
+          (<code>.hex</code>/<code>.XMLCON</code> or <code>.cnv</code>), and an optional local GEBCO NetCDF
+          or GeoTIFF inside one directory (for example <code>./cruise_data</code>), then create <code>job_config.json</code>:
+        </p>
+
+<pre><code>{
+  "data_dir": "./cruise_data",
+  "selected_casts": ["6-2", "7-2", "8-2", "9-3", "10-2"]
+}</code></pre>
+
+        <p>Run the full pipeline or re-render figures only:</p>
+
+<pre><code># Full run (CR Table -> SBE/CNV -> Bathymetry -> Julia DIVAnd -> Plots)
+python scripts/run_pipeline.py --config ./job_config.json
+
+# Fast plot-only re-render (skips CTD conversion and DIVAnd)
+python scripts/run_pipeline.py --config ./job_config.json --step plot</code></pre>
+
+        <h2>3. Run the public ODB demo</h2>
+        <p>
+          The repository includes a de-identified 5-station Northern Taiwan Shelf-to-Kuroshio <code>.hex</code> +
+          <code>.XMLCON</code> demo derived from Ocean Data Bank <code>ctd15moa</code> Summer Climatology:
+        </p>
+
+<pre><code>python scripts/run_pipeline.py --config examples/odb_ctd15moa/job_config.json --step all --json-summary</code></pre>
+
+        <p>
+          Because the demo inputs are raw <code>.hex</code> files, running <code>--step all</code> executes
+          Windows <code>DatCnvW.exe</code> in <code>datcnv_only</code> mode. To inspect CR Table parsing alone
+          on any OS, run:
+        </p>
+
+<pre><code>python scripts/parse_cr_table.py --input examples/odb_ctd15moa/ODB-CTD15MOA-CR.docx --year 2025 --output cr_parsed_check.csv</code></pre>
+
+        <h2>4. Docker workflow (pre-converted <code>.cnv</code>)</h2>
+        <p>
+          To run without installing Python or Julia locally, use the included <code>compose.yml</code>:
+        </p>
+
+<pre><code>docker compose up --build</code></pre>
+
+        <p>
+          Because the Linux container cannot run Windows <code>DatCnvW.exe</code>, supply <code>.cnv</code>
+          files and a <code>.docx</code> CR Table (or pre-extracted <code>cr_metadata.csv</code>).
+        </p>
+
+        <h2>5. Use as an AI Agent Skill</h2>
+        <p>
+          Clone the repository into your agent skills directory and point your assistant to <code>SKILL.md</code>
+          and <code>templates/preflight_questions_template.md</code>. The agent helps confirm stations,
+          parameters, and X-axis projection, while all CTD data processing executes locally on your machine.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>Open-source Python + Julia <code>DIVAnd</code> workflow for Sea-Bird CTD sections and T–S diagrams.</p>
+        </div>
+        <div>
+          <h2>Documentation</h2>
+          <ul>
+            <li><a href="../">Overview</a></li>
+            <li><a href="../gallery/">Demo Gallery</a></li>
+            <li><a href="../methods/">Methods &amp; DIVAnd</a></li>
+            <li><a href="../odv-alternative/">ODV Alternative</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Project</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub Repository</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../zh-tw/getting-started/" hreflang="zh-Hant" lang="zh-Hant">繁體中文版</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License. Local execution only; raw cruise observations are never uploaded.</div>
+    </div>
+  </footer>
+</body>
+</html>

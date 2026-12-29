@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Methods — Sea-Bird SBE Processing, QC Guards &amp; Julia DIVAnd | CTD Section Pipeline</title>
+  <meta name="description" content="Technical overview of Sea-Bird 7-step CLI automation, fail-fast QC swimlanes, and Julia DIVAnd 2D variational gridding with CPME masking.">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="Methods — Sea-Bird SBE Processing, QC Guards &amp; Julia DIVAnd">
+  <meta property="og:description" content="How CTD Section Pipeline automates Sea-Bird SBE Data Processing, enforces QC guards, and solves 2D variational fields with Julia DIVAnd.">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="zh_TW">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Methods &amp; DIVAnd — CTD Section Pipeline">
+  <meta name="twitter:description" content="Sea-Bird 7-step CLI chain, automated QC guards, and Julia DIVAnd variational interpolation parameters.">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Overview", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/" },
+      { "@type": "ListItem", "position": 2, "name": "Methods", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/methods/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="../">Overview</a>
+        <a href="../getting-started/">Getting Started</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="./" aria-current="page">Methods</a>
+        <a href="../odv-alternative/">ODV Alternative</a>
+        <a class="lang-switch" href="../zh-tw/methods/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="../">Overview</a></li>
+            <li aria-current="page">Methods</li>
+          </ol>
+        </nav>
+        <h1>Methods &amp; DIVAnd Gridding</h1>
+        <p>
+          How the pipeline automates Sea-Bird SBE Data Processing, enforces fail-fast quality control,
+          and grids irregular CTD profiles with Julia <code>DIVAnd</code>.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>1. Sea-Bird SBE Data Processing Integration</h2>
+        <p>
+          When processing raw Windows <code>.hex</code> + <code>.XMLCON</code> casts,
+          <code>scripts/process_ctd_cnv.py</code> supports two modes configured via <code>sbe_processing_mode</code>:
+        </p>
+        <ul>
+          <li>
+            <strong><code>standard_sbe</code> (default):</strong> Runs the 7-step Sea-Bird CLI chain
+            (<code>DatCnvW</code> &rarr; <code>FilterW</code> &rarr; <code>AlignCTDW</code> &rarr;
+            <code>CellTMW</code> &rarr; <code>LoopEditW</code> &rarr; <code>DeriveW</code> &rarr; <code>BinAvgW</code>)
+            using built-in <code>templates/psa/</code> or a custom <code>sbe_psa_dir</code>.
+          </li>
+          <li>
+            <strong><code>datcnv_only</code>:</strong> Runs single-step <code>DatCnvW.exe</code> conversion
+            followed by Python downcast extraction and 1 m binning, suited for pre-averaged datasets
+            such as <code>examples/odb_ctd15moa/job_config.json</code>.
+          </li>
+        </ul>
+        <p>
+          Every SBE executable is invoked without colons in switches (<code>/p"..." /c"..." /i"..." /o"..." /f"..." /s</code>),
+          wrapped with per-step timeouts and pure-Python <code>ctypes</code> Win32 modal dialog capture
+          (<code>#32770</code>) so stalled GUI dialogs fail fast with actionable messages. Before alignment and derivation,
+          the pipeline inspects each cast's <code>.XMLCON</code> sensor list and omits oxygen-specific entries when no
+          SBE 43 sensor is present.
+        </p>
+
+        <h2>2. Automated QC &amp; Fail-Fast Swimlane</h2>
+        <p>
+          Before calling Julia <code>DIVAnd</code>, the pipeline filters <code># bad_flag</code> sentinel values to
+          <code>NaN</code>, inspects <code># binavg_bintype</code> and <code># binavg_binsize</code> headers to avoid
+          double-binning 1 m meter-binned files, and aborts fail-fast if fewer than 2 valid stations remain.
+        </p>
+        <figure class="figure-frame">
+          <img src="../assets/img/checks-swimlane-1200.webp" width="1200" height="1140" loading="lazy" alt="Automated quality-control and fail-fast swimlane diagram showing CR Table validation, SBE CLI pre-checks, bad_flag filtering, minimum station coverage guards, and DIVAnd diagnostics.">
+          <figcaption>
+            Automated quality-control checks and fail-fast guards across CR Table parsing, Sea-Bird conversion, and <code>DIVAnd</code> gridding.
+          </figcaption>
+        </figure>
+
+        <h2>3. Julia DIVAnd Variational Interpolation</h2>
+        <p>
+          <code>scripts/run_divand_section.jl</code> uses <code>DIVAnd.jl</code> (Barth et al., 2014,
+          <a href="https://doi.org/10.5194/gmd-7-225-2014">DOI: 10.5194/gmd-7-225-2014</a>) to minimize a
+          continuous variational cost functional on a finite-difference grid at <em>O(M)</em> sparse-solver cost:
+        </p>
+        <ul>
+          <li><strong>Impermeable Seabed Boundary:</strong> Enforces Neumann boundary conditions (<code>alphabc = 2</code>) along the GEBCO/CR-anchored seafloor mask so water properties do not leak into bathymetry.</li>
+          <li><strong>CPME Extrapolation Masking:</strong> Regions exceeding <code>cpme_limit</code> (default <code>0.35</code>; <code>0.55</code> in the 5-station ODB demo) are masked, producing rounded open-ocean boundaries.</li>
+          <li><strong>Log-Space Optical Gridding &amp; Diagnostics:</strong> <code>par</code> and <code>fluorescence</code> automatically use log-space <code>DIVAnd</code>; <code>diva_diagnostics.json</code> distinguishes <code>physical_violation</code> from <code>mild_overshoot</code>.</li>
+        </ul>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Parameter</th>
+                <th><code>len_x_ratio</code></th>
+                <th><code>len_y_m</code></th>
+                <th><code>epsilon2</code></th>
+                <th>Physical Rationale</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Temperature</td>
+                <td><code>0.24</code> (&le;6 stns) / <code>0.15</code> (&gt;6)</td>
+                <td><code>15.0 m</code></td>
+                <td><code>0.02</code></td>
+                <td>Matches ODV SNR = 50 and preserves sharp thermocline gradients.</td>
+              </tr>
+              <tr>
+                <td>Salinity</td>
+                <td><code>0.24</code> (&le;6 stns) / <code>0.15</code> (&gt;6)</td>
+                <td><code>20.0 m</code></td>
+                <td><code>0.05</code></td>
+                <td>Captures water-mass advection and stabilizes salinity cores.</td>
+              </tr>
+              <tr>
+                <td>Fluorescence / PAR</td>
+                <td><code>0.24</code> (&le;6 stns) / <code>0.15</code> (&gt;6)</td>
+                <td><code>18.0 m</code></td>
+                <td><code>0.05</code></td>
+                <td>Log-space interpolation suppresses 1 m noise while preserving DCM &amp; attenuation.</td>
+              </tr>
+              <tr>
+                <td>Dissolved Oxygen</td>
+                <td><code>0.24</code> (&le;6 stns) / <code>0.15</code> (&gt;6)</td>
+                <td><code>20.0 m</code></td>
+                <td><code>0.05</code></td>
+                <td>Resolves surface saturation layers and deep oxygen minimum zones.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>Open-source Python + Julia <code>DIVAnd</code> workflow for Sea-Bird CTD sections and T–S diagrams.</p>
+        </div>
+        <div>
+          <h2>Documentation</h2>
+          <ul>
+            <li><a href="../">Overview</a></li>
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../gallery/">Demo Gallery</a></li>
+            <li><a href="../odv-alternative/">ODV Alternative</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Project</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub Repository</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../zh-tw/methods/" hreflang="zh-Hant" lang="zh-Hant">繁體中文版</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License. Reference: Barth et al. (2014), Geoscientific Model Development, 10.5194/gmd-7-225-2014.</div>
+    </div>
+  </footer>
+</body>
+</html>

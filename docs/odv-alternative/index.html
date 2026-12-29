@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ocean Data View (ODV) Alternative for Automated CTD Sections | CTD Section Pipeline</title>
+  <meta name="description" content="Compare Ocean Data View (ODV) and CTD Section Pipeline: shared DIVAnd gridding, scripted reproducibility, Sea-Bird CLI automation, and when to use each tool.">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="Ocean Data View (ODV) Alternative for Automated CTD Sections">
+  <meta property="og:description" content="An objective comparison between interactive Ocean Data View (ODV) and the scriptable Python + Julia DIVAnd CTD Section Pipeline.">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="zh_TW">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="ODV Alternative — CTD Section Pipeline">
+  <meta name="twitter:description" content="Bounded comparison of Ocean Data View (ODV) and CTD Section Pipeline for Sea-Bird CTD workflows.">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/section-1800.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Overview", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/" },
+      { "@type": "ListItem", "position": 2, "name": "ODV Alternative", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="../">Overview</a>
+        <a href="../getting-started/">Getting Started</a>
+        <a href="../gallery/">Gallery</a>
+        <a href="../methods/">Methods</a>
+        <a href="./" aria-current="page">ODV Alternative</a>
+        <a class="lang-switch" href="../zh-tw/odv-alternative/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="../">Overview</a></li>
+            <li aria-current="page">ODV Alternative</li>
+          </ol>
+        </nav>
+        <h1>A Scriptable Ocean Data View (ODV) Alternative</h1>
+        <p>
+          Both <a href="https://odv.awi.de/">Ocean Data View (ODV)</a> and <code>ctd-section-pipeline</code>
+          rely on <code>DIVAnd</code> variational gridding. They are built for different parts of the oceanographic workflow.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>Where each tool fits</h2>
+        <p>
+          ODV is a mature interactive desktop environment for exploring large, multi-cruise ocean collections
+          across many instruments and formats. <code>ctd-section-pipeline</code> is a focused automation layer
+          designed specifically for repeatable Sea-Bird CTD transects paired with technician CR Tables.
+        </p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Dimension</th>
+                <th>Ocean Data View (ODV)</th>
+                <th>CTD Section Pipeline</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Primary interface</td>
+                <td>Interactive desktop GUI</td>
+                <td>Declarative <code>job_config.json</code>, CLI, and AI Agent Skill</td>
+              </tr>
+              <tr>
+                <td>Gridding method</td>
+                <td>Built-in DIVA / DIVAnd variational gridding</td>
+                <td>Julia <code>DIVAnd.jl</code> with CPME masking &amp; Neumann seabed boundaries</td>
+              </tr>
+              <tr>
+                <td>Sea-Bird <code>.hex</code> &amp; CR Tables</td>
+                <td>Manual import of pre-processed data/spreadsheets</td>
+                <td>Automated 7-step SBE CLI (Windows) + native <code>.docx</code> CR Table parsing</td>
+              </tr>
+              <tr>
+                <td>Reproducibility</td>
+                <td>View/collection files via GUI steps</td>
+                <td>Version-controlled JSON config, CSV intermediates, and <code>--step plot</code></td>
+              </tr>
+              <tr>
+                <td>Scope</td>
+                <td>Broad oceanography (bottles, Argo, moorings, global atlases)</td>
+                <td>Sea-Bird CTD vertical sections, bathymetric station maps, and T–S diagrams</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h2>When to choose CTD Section Pipeline</h2>
+        <ul>
+          <li>You routinely process Sea-Bird <code>.hex</code> or <code>.cnv</code> casts alongside Word Cruise Report tables.</li>
+          <li>You need repeatable, version-controlled figures for cruise reports, manuscripts, or AI-assisted workflows.</li>
+          <li>You want automated QC guards (minimum station checks, <code>bad_flag</code> filtering, log-space optical gridding) in one command.</li>
+        </ul>
+
+        <h2>When to stay with ODV</h2>
+        <ul>
+          <li>You are interactively browsing unfamiliar multi-cruise collections, global climatologies, or non-CTD datasets.</li>
+          <li>You prefer point-and-click visual station selection and ad-hoc property-property exploration.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>Open-source Python + Julia <code>DIVAnd</code> workflow for Sea-Bird CTD sections and T–S diagrams.</p>
+        </div>
+        <div>
+          <h2>Documentation</h2>
+          <ul>
+            <li><a href="../">Overview</a></li>
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../gallery/">Demo Gallery</a></li>
+            <li><a href="../methods/">Methods &amp; DIVAnd</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Project</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub Repository</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../zh-tw/odv-alternative/" hreflang="zh-Hant" lang="zh-Hant">繁體中文版</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License. Ocean Data View (ODV) is developed by AWI (<a href="https://odv.awi.de/">odv.awi.de</a>).</div>
+    </div>
+  </footer>
+</body>
+</html>

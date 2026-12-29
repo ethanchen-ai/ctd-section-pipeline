@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Demo Gallery — ODB ctd15moa Section Plot, Station Map &amp; T-S Diagram | CTD Section Pipeline</title>
+  <meta name="description" content="Inspect the 3-panel CTD section plot, 15 arc-second GEBCO station map, and T-S diagram generated from the Ocean Data Bank ctd15moa Northern Taiwan demo.">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/">
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="Demo Gallery — ODB ctd15moa Section, Station Map &amp; T-S Diagram">
+  <meta property="og:description" content="Three output figures from the 5-station Northern Taiwan Shelf-to-Kuroshio demo dataset with full ODB attribution and scope notes.">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/ts-diagram-1200.jpg">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:locale:alternate" content="zh_TW">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Demo Gallery — CTD Section Pipeline">
+  <meta name="twitter:description" content="ODB ctd15moa 3-panel section plot, GEBCO station map, and T-S diagram with upstream water-mass envelopes.">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/ts-diagram-1200.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Overview", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/" },
+      { "@type": "ListItem", "position": 2, "name": "Demo Gallery", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="Primary">
+        <a href="../">Overview</a>
+        <a href="../getting-started/">Getting Started</a>
+        <a href="./" aria-current="page">Gallery</a>
+        <a href="../methods/">Methods</a>
+        <a href="../odv-alternative/">ODV Alternative</a>
+        <a class="lang-switch" href="../zh-tw/gallery/" hreflang="zh-Hant" lang="zh-Hant">繁體中文</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="Breadcrumb">
+          <ol>
+            <li><a href="../">Overview</a></li>
+            <li aria-current="page">Demo Gallery</li>
+          </ol>
+        </nav>
+        <h1>ODB <code>ctd15moa</code> Demo Gallery</h1>
+        <p>
+          All three output figures produced from <code>examples/odb_ctd15moa/job_config.json</code>—sharing unified
+          <code>St.1</code>–<code>St.5</code> station labels, degree tick formatting, and journal styling.
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>1. Combined 3-Panel Vertical Section</h2>
+        <p>
+          Temperature, Salinity, and potential density (&sigma;<sub>&theta;</sub>) interpolated onto a 250 &times; 250
+          grid using Julia <code>DIVAnd</code> with seabed masking (<code>#3a3a3a</code>) and <code>cpme_limit: 0.55</code>.
+        </p>
+        <figure class="hero-figure">
+          <div class="figure-scroll" tabindex="0" aria-label="Scrollable 3-panel CTD section plot">
+            <picture>
+              <source srcset="../assets/img/section-960.webp 960w, ../assets/img/section-1800.webp 1800w" sizes="(max-width: 1152px) 100vw, 1152px" type="image/webp">
+              <img src="../assets/img/section-1800.jpg" width="1800" height="372" alt="Combined 3-panel vertical section of Temperature, Salinity, and sigma-theta across stations St.1 to St.5 from the East China Sea shelf to the Kuroshio core.">
+            </picture>
+          </div>
+          <div class="figure-pan-hint">
+            <span>Swipe horizontally to inspect all 3 panels</span>
+            <a href="../assets/img/section-1800.jpg">Full image</a>
+          </div>
+          <figcaption class="figure-caption">
+            <code>section_ALL_combined.png</code> (<code>combined_ncol: 3</code>, <code>x_axis_type: "lon"</code>, <code>max_depth: 800 m</code>).
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container grid-2">
+        <div>
+          <h2>2. Bathymetry &amp; Station Map</h2>
+          <p>
+            Pre-flight spatial verification over 15 arc-second GEBCO bathymetry, plotting the NW&rarr;SE transect
+            from the East China Sea inner shelf (<code>N1-1</code>) to the Kuroshio core (<code>N5-1</code>).
+          </p>
+          <figure class="figure-frame">
+            <picture>
+              <source srcset="../assets/img/station-map-1200.webp" type="image/webp">
+              <img src="../assets/img/station-map-1200.jpg" width="1200" height="859" loading="lazy" alt="Bathymetric station map northeast of Taiwan showing stations St.1 through St.5 crossing from the East China Sea shelf break into the Okinawa Trough and Kuroshio.">
+            </picture>
+            <figcaption><code>station_map.png</code> generated by <code>scripts/download_bathymetry.py</code>.</figcaption>
+          </figure>
+        </div>
+
+        <div>
+          <h2>3. T–S Diagram &amp; Upstream Envelopes</h2>
+          <p>
+            Single-panel station-colored T–S diagram with &sigma;<sub>&theta;</sub> isopycnals, an automatic
+            location inset, and summer upstream Kuroshio and Taiwan Strait Water (TSW) reference envelopes.
+          </p>
+          <figure class="figure-frame">
+            <picture>
+              <source srcset="../assets/img/ts-diagram-1200.webp" type="image/webp">
+              <img src="../assets/img/ts-diagram-1200.jpg" width="1200" height="725" loading="lazy" alt="Temperature-Salinity diagram for stations St.1 to St.5 with sigma-theta isopycnals, Kuroshio and Taiwan Strait Water summer envelopes, and a location inset map.">
+            </picture>
+            <figcaption><code>ts_diagram.png</code> generated by <code>scripts/plot_ts_diagram.py</code>.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>Transect Stations &amp; Dataset Scope</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Station_Cast</th>
+                <th>Latitude (&deg;N)</th>
+                <th>Longitude (&deg;E)</th>
+                <th>Profile Depth (m)</th>
+                <th>Bottom Depth (m)</th>
+                <th>Regime</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>N1-1</code> (St.1)</td><td>26.00</td><td>121.00</td><td>0–80</td><td>90</td><td>ECS Inner Shelf</td></tr>
+              <tr><td><code>N2-1</code> (St.2)</td><td>25.75</td><td>121.50</td><td>0–100</td><td>110</td><td>ECS Outer Shelf</td></tr>
+              <tr><td><code>N3-1</code> (St.3)</td><td>25.50</td><td>122.00</td><td>0–200</td><td>270</td><td>Shelf Break / Slope</td></tr>
+              <tr><td><code>N4-1</code> (St.4)</td><td>25.25</td><td>122.50</td><td>0–1000</td><td>1100</td><td>Kuroshio Western Flank</td></tr>
+              <tr><td><code>N5-1</code> (St.5)</td><td>25.00</td><td>123.00</td><td>0–1600</td><td>1650</td><td>Kuroshio Core</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout--ocean">
+          <strong>Attribution &amp; Limitations:</strong> This demo extracts only 5 representative grid points from
+          Ocean Data Bank (ODB) <code>ctd15moa</code> (0.25&deg; &times; 0.25&deg; Summer Climatology, <code>time_period = 15</code>, Jun–Aug)
+          for pipeline testing in <code>datcnv_only</code> mode. It is not a substitute for the full ODB dataset.
+          Citation: Ocean Data Bank, National Science and Technology Council (<a href="https://www.odb.ntu.edu.tw/ctd/ctd15moa/">odb.ntu.edu.tw/ctd/ctd15moa/</a>),
+          DOI: <a href="https://doi.org/10.5281/zenodo.7512112">10.5281/zenodo.7512112</a>.
+          Regional frontal mixing context follows Hsu et al. (2021, <em>JGR: Oceans</em>,
+          <a href="https://doi.org/10.1029/2021JC017373">10.1029/2021JC017373</a>).
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>Open-source Python + Julia <code>DIVAnd</code> workflow for Sea-Bird CTD sections and T–S diagrams.</p>
+        </div>
+        <div>
+          <h2>Documentation</h2>
+          <ul>
+            <li><a href="../">Overview</a></li>
+            <li><a href="../getting-started/">Getting Started</a></li>
+            <li><a href="../methods/">Methods &amp; DIVAnd</a></li>
+            <li><a href="../odv-alternative/">ODV Alternative</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>Project</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub Repository</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../zh-tw/gallery/" hreflang="zh-Hant" lang="zh-Hant">繁體中文版</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License. ODB <code>ctd15moa</code> DOI: 10.5281/zenodo.7512112.</div>
+    </div>
+  </footer>
+</body>
+</html>

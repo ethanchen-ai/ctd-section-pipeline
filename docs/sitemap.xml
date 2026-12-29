@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+        xmlns:xhtml="http://www.w3.org/1999/xhtml">
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/methods/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/getting-started/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/getting-started/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/methods/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/methods/"/>
+  </url>
+  <url>
+    <loc>https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/</loc>
+    <xhtml:link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/"/>
+    <xhtml:link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/odv-alternative/"/>
+    <xhtml:link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/odv-alternative/"/>
+  </url>
+</urlset>

@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>範例圖庫 — ODB ctd15moa 三面板斷面圖、測站地形圖與 T-S 圖 | CTD Section Pipeline</title>
+  <meta name="description" content="檢視由國科會海洋學門資料庫 ODB ctd15moa 北台灣範例產出之三面板 CTD 垂直斷面圖、GEBCO 測站地形圖與 T-S 溫鹽圖。">
+  <!-- <meta name="google-site-verification" content="YOUR_GSC_VERIFICATION_TOKEN" /> -->
+  <link rel="canonical" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/">
+  <link rel="alternate" hreflang="en" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/">
+  <link rel="alternate" hreflang="zh-Hant" href="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/">
+  <link rel="alternate" hreflang="x-default" href="https://ethanchen-ai.github.io/ctd-section-pipeline/gallery/">
+  <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="../../assets/styles.css">
+
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="CTD Section Pipeline">
+  <meta property="og:title" content="範例圖庫 — ODB ctd15moa 斷面圖、測站圖與 T-S 溫鹽圖">
+  <meta property="og:description" content="北台灣陸棚至黑潮 5 站範例產出之三張期刊風格圖表，附完整 ODB 引用與資料範圍說明。">
+  <meta property="og:url" content="https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/">
+  <meta property="og:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/ts-diagram-1200.jpg">
+  <meta property="og:locale" content="zh_TW">
+  <meta property="og:locale:alternate" content="en_US">
+
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="範例圖庫 — CTD Section Pipeline">
+  <meta name="twitter:description" content="ODB ctd15moa 三面板垂直斷面圖、GEBCO 測站地形圖與含上游水團包絡線之 T-S 圖。">
+  <meta name="twitter:image" content="https://ethanchen-ai.github.io/ctd-section-pipeline/assets/img/ts-diagram-1200.jpg">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "總覽", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/" },
+      { "@type": "ListItem", "position": 2, "name": "範例圖庫", "item": "https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/gallery/" }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳至主要內容</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="../">
+        <img class="brand-mark" src="../../favicon.svg" alt="" width="28" height="28">
+        <span>CTD Section Pipeline</span>
+      </a>
+      <nav class="site-nav" aria-label="主導覽">
+        <a href="../">總覽</a>
+        <a href="../getting-started/">快速開始</a>
+        <a href="./" aria-current="page">範例圖庫</a>
+        <a href="../methods/">演算法與流程</a>
+        <a href="../odv-alternative/">ODV 比較</a>
+        <a class="lang-switch" href="../../gallery/" hreflang="en" lang="en">English</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="page-hero">
+      <div class="container">
+        <nav class="breadcrumbs" aria-label="麵包屑導覽">
+          <ol>
+            <li><a href="../">總覽</a></li>
+            <li aria-current="page">範例圖庫</li>
+          </ol>
+        </nav>
+        <h1>ODB <code>ctd15moa</code> 範例圖庫</h1>
+        <p>
+          由 <code>examples/odb_ctd15moa/job_config.json</code> 自動產出的三張圖表，全圖統一使用
+          <code>St.1</code>–<code>St.5</code> 測站標註與經緯度刻度格式。
+        </p>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container">
+        <h2>1. 三面板合併垂直斷面圖</h2>
+        <p>
+          使用 Julia <code>DIVAnd</code> 將溫度、鹽度與位密（&sigma;<sub>&theta;</sub>）內插至 250 &times; 250 網格，
+          搭配深炭灰海床遮罩（<code>#3a3a3a</code>）與 <code>cpme_limit: 0.55</code>。
+        </p>
+        <figure class="hero-figure">
+          <div class="figure-scroll" tabindex="0" aria-label="可左右捲動檢視的三面板 CTD 垂直斷面圖">
+            <picture>
+              <source srcset="../../assets/img/section-960.webp 960w, ../../assets/img/section-1800.webp 1800w" sizes="(max-width: 1152px) 100vw, 1152px" type="image/webp">
+              <img src="../../assets/img/section-1800.jpg" width="1800" height="372" alt="北台灣陸棚至黑潮核心 St.1 至 St.5 之溫度、鹽度與位密 sigma-theta 三面板垂直斷面圖。">
+            </picture>
+          </div>
+          <div class="figure-pan-hint">
+            <span>左右滑動檢視完整三面板</span>
+            <a href="../../assets/img/section-1800.jpg">開啟原圖</a>
+          </div>
+          <figcaption class="figure-caption">
+            <code>section_ALL_combined.png</code>（<code>combined_ncol: 3</code>、<code>x_axis_type: "lon"</code>、<code>max_depth: 800 m</code>）。
+          </figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section class="section section-alt">
+      <div class="container grid-2">
+        <div>
+          <h2>2. 海床地形與測站分布圖</h2>
+          <p>
+            出圖前之空間核對圖，疊加 15 角秒 GEBCO 海床地形，呈現由東海內陸棚（<code>N1-1</code>）跨越陸棚坡折至黑潮主軸（<code>N5-1</code>）的測線。
+          </p>
+          <figure class="figure-frame">
+            <picture>
+              <source srcset="../../assets/img/station-map-1200.webp" type="image/webp">
+              <img src="../../assets/img/station-map-1200.jpg" width="1200" height="859" loading="lazy" alt="台灣東北海域 15 角秒 GEBCO 海床地形與 St.1 至 St.5 測站航線分布圖。">
+            </picture>
+            <figcaption>由 <code>scripts/download_bathymetry.py</code> 產出之 <code>station_map.png</code>。</figcaption>
+          </figure>
+        </div>
+
+        <div>
+          <h2>3. T–S 溫鹽圖與上游水團包絡線</h2>
+          <p>
+            單面板依測站著色之 T–S 圖，含 &sigma;<sub>&theta;</sub> 等密度線、自動位置小地圖，以及夏季黑潮與台灣海峽水（TSW）上游參考包絡線。
+          </p>
+          <figure class="figure-frame">
+            <picture>
+              <source srcset="../../assets/img/ts-diagram-1200.webp" type="image/webp">
+              <img src="../../assets/img/ts-diagram-1200.jpg" width="1200" height="725" loading="lazy" alt="St.1 至 St.5 之 T-S 溫鹽圖，含 sigma-theta 等密度線、黑潮與台灣海峽水夏季包絡線及位置小地圖。">
+            </picture>
+            <figcaption>由 <code>scripts/plot_ts_diagram.py</code> 產出之 <code>ts_diagram.png</code>。</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="container prose">
+        <h2>範例測站一覽與資料限制</h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>測站 Cast</th>
+                <th>緯度 (&deg;N)</th>
+                <th>經度 (&deg;E)</th>
+                <th>剖面深度 (m)</th>
+                <th>底深 (m)</th>
+                <th>水文區位</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><code>N1-1</code> (St.1)</td><td>26.00</td><td>121.00</td><td>0–80</td><td>90</td><td>東海內陸棚</td></tr>
+              <tr><td><code>N2-1</code> (St.2)</td><td>25.75</td><td>121.50</td><td>0–100</td><td>110</td><td>東海陸棚</td></tr>
+              <tr><td><code>N3-1</code> (St.3)</td><td>25.50</td><td>122.00</td><td>0–200</td><td>270</td><td>陸棚坡折帶</td></tr>
+              <tr><td><code>N4-1</code> (St.4)</td><td>25.25</td><td>122.50</td><td>0–1000</td><td>1100</td><td>黑潮西側翼</td></tr>
+              <tr><td><code>N5-1</code> (St.5)</td><td>25.00</td><td>123.00</td><td>0–1600</td><td>1650</td><td>黑潮主軸</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="callout callout--ocean">
+          <strong>資料引用與範圍限制：</strong>本範例僅擷取國科會海洋學門資料庫（ODB）<code>ctd15moa</code>
+          （0.25&deg; &times; 0.25&deg; 夏季氣候態，<code>time_period = 15</code>，6–8 月）中的 5 個代表性網格點，
+          用於 <code>datcnv_only</code> 模式之管線驗證，無法取代完整 ODB 資料集。
+          引用：Ocean Data Bank, National Science and Technology Council（<a href="https://www.odb.ntu.edu.tw/ctd/ctd15moa/">odb.ntu.edu.tw/ctd/ctd15moa/</a>），
+          DOI：<a href="https://doi.org/10.5281/zenodo.7512112">10.5281/zenodo.7512112</a>。
+          區域鋒面混合背景參考 Hsu et al. (2021, <em>JGR: Oceans</em>,
+          <a href="https://doi.org/10.1029/2021JC017373">10.1029/2021JC017373</a>)。
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div>
+          <h2>CTD Section Pipeline</h2>
+          <p>開源 Python + Julia <code>DIVAnd</code> 水文斷面與 T–S 圖自動化管線。</p>
+        </div>
+        <div>
+          <h2>文件導覽</h2>
+          <ul>
+            <li><a href="../">總覽</a></li>
+            <li><a href="../getting-started/">快速開始</a></li>
+            <li><a href="../methods/">演算法與流程</a></li>
+            <li><a href="../odv-alternative/">ODV 比較</a></li>
+          </ul>
+        </div>
+        <div>
+          <h2>專案連結</h2>
+          <ul>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline">GitHub 儲存庫</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/issues">GitHub Issues</a></li>
+            <li><a href="https://github.com/ethanchen-ai/ctd-section-pipeline/releases">GitHub Releases</a></li>
+            <li><a href="../../gallery/" hreflang="en" lang="en">English Version</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-meta">MIT License。ODB <code>ctd15moa</code> DOI: 10.5281/zenodo.7512112。</div>
+    </div>
+  </footer>
+</body>
+</html>
