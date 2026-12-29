@@ -1,6 +1,6 @@
 # CTD Section Pipeline (CTD 垂直斷面圖自動化繪製系統)
 
-[English](./README.md) | **繁體中文**
+[English](./README.md) | **繁體中文** | [官方網站](https://ethanchen-ai.github.io/ctd-section-pipeline/zh-tw/)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Julia: >= 1.9](https://img.shields.io/badge/Julia-%3E%3D%201.9-purple.svg)](https://julialang.org/)

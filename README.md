@@ -1,6 +1,6 @@
 # ctd-section-pipeline
 
-**English** | [繁體中文](./README.zh-TW.md)
+**English** | [繁體中文](./README.zh-TW.md) | [Official Website](https://ethanchen-ai.github.io/ctd-section-pipeline/)
 
 An agent skill and CLI pipeline that turns raw Sea-Bird CTD casts and CR Table metadata into publication-ready ocean section plots and T–S diagrams.
 
